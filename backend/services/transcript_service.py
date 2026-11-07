@@ -52,7 +52,15 @@ def run_subprocess_safe(cmd: List[str], timeout: Optional[float] = None, **kwarg
         return subprocess.CompletedProcess(args=cmd, returncode=proc.returncode, stdout=stdout, stderr=stderr)
     except subprocess.TimeoutExpired:
         try:
-            if kwargs["start_new_session"]:
+            if os.name != "posix":
+                # os.getpgid/os.killpg do not exist on Windows. Kill the whole
+                # tree (yt-dlp spawns ffmpeg) so nothing is orphaned.
+                subprocess.run(
+                    ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                )
+                proc.kill()
+            elif kwargs["start_new_session"]:
                 pgid = os.getpgid(proc.pid)
                 os.killpg(pgid, signal.SIGTERM)
                 time.sleep(0.2)

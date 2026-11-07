@@ -10,6 +10,14 @@ NON_TERMINAL = [
     JobStatus.VIDEO_READY.value,
 ]
 
+# Merge jobs dispatched to the ARQ worker are owned by that worker, not by the
+# API process, so an API restart must not fail them. ARQ hard-kills any job
+# after ARQ_JOB_TIMEOUT_SECONDS; a heartbeat older than that (plus margin)
+# therefore means the worker is gone and the job can safely be failed.
+ARQ_EXECUTION_MODE = "arq_worker"
+ARQ_JOB_TIMEOUT_SECONDS = 1800
+ARQ_ORPHAN_AFTER_SECONDS = ARQ_JOB_TIMEOUT_SECONDS + 300
+
 async def recover_orphaned_jobs(jobs_collection) -> dict:
     """Resolve process-local workers without disturbing durable output workers.
 
@@ -19,7 +27,17 @@ async def recover_orphaned_jobs(jobs_collection) -> dict:
     merely because the API process restarted.
     """
     now = datetime.utcnow()
-    process_local_only = {"output_execution_mode": {"$ne": "durable_workers"}}
+    arq_cutoff = now - timedelta(seconds=ARQ_ORPHAN_AFTER_SECONDS)
+    # Process-local = not owned by durable output workers, and either not an
+    # ARQ job or an ARQ job whose worker has provably exceeded its hard timeout.
+    process_local_only = {
+        "output_execution_mode": {"$ne": "durable_workers"},
+        "$or": [
+            {"merge_execution_mode": {"$ne": ARQ_EXECUTION_MODE}},
+            {"worker_heartbeat_at": {"$lt": arq_cutoff}},
+            {"worker_heartbeat_at": None, "updated_at": {"$lt": arq_cutoff}},
+        ],
+    }
     preserved = await jobs_collection.update_many(
         {
             "status": JobStatus.VIDEO_READY.value,

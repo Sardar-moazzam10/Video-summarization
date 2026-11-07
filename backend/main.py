@@ -250,6 +250,20 @@ from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
+def safe_frontend_asset(root: Path, requested: str):
+    """Return the file for ``requested`` only if it stays inside ``root``.
+
+    "//etc/passwd", "../.env" or an absolute Windows path make pathlib drop
+    or escape the base directory; resolving and checking containment stops
+    the SPA fallback from serving arbitrary files.
+    """
+    root = root.resolve()
+    candidate = (root / requested).resolve()
+    if candidate.is_relative_to(root) and candidate.is_file():
+        return candidate
+    return None
+
+
 _frontend_dir = None
 for _candidate in [Path("build"), Path("static")]:
     if _candidate.is_dir() and (_candidate / "index.html").is_file():
@@ -260,6 +274,8 @@ if _frontend_dir:
     _static_dir = _frontend_dir / "static"
     if _static_dir.is_dir():
         app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static_assets")
+
+    _frontend_root = _frontend_dir.resolve()
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_spa_root():
@@ -272,8 +288,8 @@ if _frontend_dir:
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
 
         # Serve static assets located in the root of the build folder (e.g. favicon.ico, manifest.json)
-        asset_file = _frontend_dir / full_path
-        if asset_file.is_file():
+        asset_file = safe_frontend_asset(_frontend_root, full_path)
+        if asset_file is not None:
             return FileResponse(str(asset_file))
 
         # Client-side routing fallback (SearchPage, MergedPlayer, History, etc.)

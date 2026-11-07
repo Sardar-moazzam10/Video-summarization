@@ -42,6 +42,7 @@ from ..services.duration_profiles import (
     DURATION_PROFILES, get_all_profiles, get_profile,
 )
 from ..services.media_probe import format_duration, get_durations
+from ..services.job_recovery import ARQ_EXECUTION_MODE
 from ..services.transcript_service import extract_video_id
 from ..services.fusion_engine import get_fusion_engine
 from ..core.database import get_database
@@ -648,6 +649,12 @@ async def create_merge_job(
             if enqueued:
                 logger.info("Job %s successfully dispatched to Redis worker queue", job.job_id)
                 _active_jobs.pop(job.job_id, None)
+                # The ARQ worker owns this job, not this API process: an API
+                # restart must not fail it (see services/job_recovery.py).
+                await jobs_collection.update_one(
+                    {"job_id": job.job_id},
+                    {"$set": {"merge_execution_mode": ARQ_EXECUTION_MODE}},
+                )
         except Exception as exc:
             logger.warning("Redis enqueue failed for job %s: %s; falling back to in-memory processing", job.job_id, exc)
 

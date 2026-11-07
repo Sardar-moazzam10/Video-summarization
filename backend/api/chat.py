@@ -9,9 +9,9 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 import numpy as np
 
-from ..core.database import get_database
-from ..core.security import get_current_user_optional
+from ..core.security import get_current_user
 from ..services.fusion_engine import get_sentence_transformer
+from .merge import _get_owned_job
 
 router = APIRouter(prefix="/api/v1/chat", tags=["Video Chat & Q&A"])
 
@@ -95,15 +95,12 @@ def _synthesize_answer(question: str, top_citations: List[CitationItem], topics:
 @router.get("/{job_id}/suggestions", response_model=SuggestionsResponse)
 async def get_chat_suggestions(
     job_id: str,
-    current_user: Optional[dict] = Depends(get_current_user_optional),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Return dynamic suggested starter questions for this specific video job.
     """
-    db = await get_database()
-    job = await db["jobs"].find_one({"job_id": job_id})
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
+    job = await _get_owned_job(job_id, current_user)
 
     topics = []
     fusion_meta = job.get("fusion_metadata") or {}
@@ -132,7 +129,7 @@ async def get_chat_suggestions(
 async def ask_job_question(
     job_id: str,
     payload: ChatQueryRequest,
-    current_user: Optional[dict] = Depends(get_current_user_optional),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Interactive Q&A: Semantically search video transcripts using SBERT embeddings
@@ -142,10 +139,7 @@ async def ask_job_question(
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
-    db = await get_database()
-    job = await db["jobs"].find_one({"job_id": job_id})
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
+    job = await _get_owned_job(job_id, current_user)
 
     # 1. Gather all candidate segments from the job
     segments_to_search = []

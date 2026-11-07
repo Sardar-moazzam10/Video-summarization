@@ -7,12 +7,31 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import numpy as np
 
 from backend.main import app
+from backend.core.security import get_current_user
+
+OWNER = {"sub": "owner-user-id", "role": "user", "username": "owner"}
+
+
+@pytest.fixture(autouse=True)
+def as_job_owner():
+    """Chat is private to the job owner; authenticate as that owner."""
+    app.dependency_overrides[get_current_user] = lambda: OWNER
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+def _jobs_returning(job):
+    """Patch only the jobs lookup, so the real ownership check still runs."""
+    collection = MagicMock()
+    collection.find_one = AsyncMock(return_value=job)
+    return patch("backend.api.merge.get_jobs_collection", AsyncMock(return_value=collection))
 
 
 @pytest.fixture
 def mock_job_data():
     return {
         "job_id": "test-chat-job-123",
+        "user_id": OWNER["sub"],
         "status": "completed",
         "video_ids": ["vid_abc"],
         "highlight_segments": [
@@ -42,10 +61,7 @@ def mock_job_data():
 
 @pytest.mark.asyncio
 async def test_chat_suggestions_success(mock_job_data):
-    mock_db = MagicMock()
-    mock_db["jobs"].find_one = AsyncMock(return_value=mock_job_data)
-
-    with patch("backend.api.chat.get_database", return_value=mock_db):
+    with _jobs_returning(mock_job_data):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.get("/api/v1/chat/test-chat-job-123/suggestions")
@@ -58,10 +74,7 @@ async def test_chat_suggestions_success(mock_job_data):
 
 @pytest.mark.asyncio
 async def test_chat_suggestions_not_found():
-    mock_db = MagicMock()
-    mock_db["jobs"].find_one = AsyncMock(return_value=None)
-
-    with patch("backend.api.chat.get_database", return_value=mock_db):
+    with _jobs_returning(None):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.get("/api/v1/chat/non-existent/suggestions")
@@ -71,9 +84,6 @@ async def test_chat_suggestions_not_found():
 
 @pytest.mark.asyncio
 async def test_chat_ask_relevant_question(mock_job_data):
-    mock_db = MagicMock()
-    mock_db["jobs"].find_one = AsyncMock(return_value=mock_job_data)
-
     mock_embedder = MagicMock()
     # Mock embeddings: 2 segments -> shape (2, 4), query -> shape (4,)
     seg_vecs = np.array([
@@ -89,7 +99,7 @@ async def test_chat_ask_relevant_question(mock_job_data):
 
     mock_embedder.encode = MagicMock(side_effect=fake_encode)
 
-    with patch("backend.api.chat.get_database", return_value=mock_db), \
+    with _jobs_returning(mock_job_data), \
          patch("backend.api.chat.get_sentence_transformer", return_value=mock_embedder), \
          patch.dict("backend.api.chat._JOB_EMBEDDINGS_CACHE", {}, clear=True):
         transport = ASGITransport(app=app)
@@ -120,3 +130,25 @@ async def test_chat_ask_empty_question():
             json={"question": ""},
         )
         assert resp.status_code == 422  # Pydantic validation error for min_length
+
+
+@pytest.mark.asyncio
+async def test_chat_requires_login(mock_job_data):
+    app.dependency_overrides.pop(get_current_user, None)
+    with _jobs_returning(mock_job_data):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/chat/test-chat-job-123/suggestions")
+            assert resp.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_chat_hides_other_users_jobs(mock_job_data):
+    other_users_job = {**mock_job_data, "user_id": "someone-else"}
+    with _jobs_returning(other_users_job):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/chat/test-chat-job-123/suggestions")
+            assert resp.status_code == 404
+            resp = await client.post("/api/v1/chat/test-chat-job-123/ask", json={"question": "anything?"})
+            assert resp.status_code == 404

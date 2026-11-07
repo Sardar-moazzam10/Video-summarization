@@ -12,6 +12,9 @@ import { formatCompressionMetric, formatTopicsCount, resolveTopicsList } from '.
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };
 const displayLanguage = (code) => LANGUAGE_NAMES[code] || code || "unsupported";
+// Job statuses after which nothing more will arrive; polling must stop.
+const TERMINAL_FAILURE_STATUSES = ['error', 'cancelled'];
+const MAX_POLL_RETRIES = 3;
 
 const STAGES = [
   { key: 'transcribing', label: 'Transcribing', icon: '01' },
@@ -62,6 +65,7 @@ const MergedPodcastPlayer = () => {
   const pollAbortRef = useRef(null);
   const videoFetchedRef = useRef(false);
   const historySavedRef = useRef(false);
+  const pollFailuresRef = useRef(0);
   const videoRef = useRef(null);
 
   const handleSeekToTimestamp = (seconds) => {
@@ -104,6 +108,17 @@ const MergedPodcastPlayer = () => {
       setVisitedStages((prev) => nextVisitedStages(prev, currentStatus));
       setProgressPercent((prev) => monotonicPercent(prev, statusData.progress_percent || 0));
 
+      pollFailuresRef.current = 0;
+
+      // Failed/cancelled jobs are terminal: report the job's own reason and
+      // stop polling. Checked first so a later /result 4xx can't replace it.
+      if (TERMINAL_FAILURE_STATUSES.includes(currentStatus)) {
+        setError(statusData.error || (currentStatus === 'cancelled'
+          ? 'This job was cancelled.'
+          : 'An unknown error occurred.'));
+        return;
+      }
+
       const componentReady = ['ready', 'failed'].includes(statusData.video_component?.status)
         || ['ready', 'failed'].includes(statusData.text_component?.status);
       if (currentStatus === 'completed' || currentStatus === 'partial_success' || componentReady) {
@@ -139,8 +154,6 @@ const MergedPodcastPlayer = () => {
           const pollInterval = getPollInterval(currentStatus);
           pollTimeoutRef.current = setTimeout(() => fetchStatus(generation, signal), pollInterval);
         }
-      } else if (currentStatus === 'error') {
-        setError(statusData.error || 'An unknown error occurred.');
       } else {
         if ((currentStatus === 'video_ready' || Boolean(statusData.has_video_ready) || ['summarizing', 'enriching', 'generating_voice'].includes(currentStatus)) && !videoFetchedRef.current) {
           authenticatedFetch(`${API_BASE_URL}/api/v1/merge/${mergeId}/result`)
@@ -172,9 +185,18 @@ const MergedPodcastPlayer = () => {
         pollTimeoutRef.current = setTimeout(() => fetchStatus(generation, signal), pollInterval);
       }
     } catch (err) {
-      if (pollGenerationRef.current !== generation) return;
+      if (pollGenerationRef.current !== generation || signal?.aborted) return;
       console.error("Polling error:", err);
-      setError('Connection to merge server failed.');
+      // A single network blip must not end the session: retry with capped
+      // backoff, and only show a terminal error after repeated failures.
+      pollFailuresRef.current += 1;
+      if (pollFailuresRef.current <= MAX_POLL_RETRIES) {
+        const delay = Math.min(2000 * 2 ** (pollFailuresRef.current - 1), 15000);
+        pollTimeoutRef.current = setTimeout(() => fetchStatus(generation, signal), delay);
+        return;
+      }
+      setStatus('error');
+      setError('Connection to merge server failed. Check your connection and refresh to try again.');
     }
   };
 
@@ -184,6 +206,7 @@ const MergedPodcastPlayer = () => {
     const generation = pollGenerationRef.current + 1;
     pollGenerationRef.current = generation;
     videoFetchedRef.current = false;
+    pollFailuresRef.current = 0;
     const controller = new AbortController();
     pollAbortRef.current = controller;
     pollTimeoutRef.current = setTimeout(
@@ -218,15 +241,18 @@ const MergedPodcastPlayer = () => {
   const knownComponents = [videoComponent, textComponent].filter(Boolean);
   const componentsTerminal = knownComponents.length > 0 && knownComponents
     .every((item) => ['ready', 'failed', 'cancelled', 'not_requested'].includes(item.status));
-  const isFinal = status === 'completed' || status === 'partial_success' || componentsTerminal;
+  const isFailedJob = TERMINAL_FAILURE_STATUSES.includes(status);
+  // A cancelled job's components are also "terminal" — that must never read as ready.
+  const isFinal = !isFailedJob
+    && (status === 'completed' || status === 'partial_success' || componentsTerminal);
   const hasVideoReady = Boolean(videoUrl) || videoComponent?.status === 'ready'
     || status === 'video_ready' || visitedStages.has('video_ready');
   const hasTextReady = textComponent?.status === 'ready' || Boolean(summary);
-  const isProcessing = !hasVideoReady && !hasTextReady && !isFinal && status !== 'error';
-  const summaryPending = !isFinal && !hasTextReady && hasVideoReady && (
+  const isProcessing = !hasVideoReady && !hasTextReady && !isFinal && !isFailedJob;
+  const summaryPending = !isFinal && !isFailedJob && !hasTextReady && hasVideoReady && (
     textComponent
       ? ['queued', 'running'].includes(textComponent.status)
-      : (status !== 'error')
+      : true
   );
   const previewOnly = resultData?.preview_allowed === true && resultData?.download_allowed !== true;
   const downloadAllowed = resultData?.download_allowed === true;
@@ -384,6 +410,8 @@ const MergedPodcastPlayer = () => {
               ? (resultData?.summary_unavailable
                   ? 'Summary unavailable — unsupported transcript language'
                   : 'Your summary is ready')
+              : status === 'cancelled'
+              ? 'This job was cancelled'
               : 'Something went wrong'}
           </p>
         </motion.div>
@@ -1017,7 +1045,7 @@ const MergedPodcastPlayer = () => {
         )}
 
         {/* Error State */}
-        {status === 'error' && (
+        {isFailedJob && (
           <motion.div
             style={styles.errorCard}
             initial={{ opacity: 0, scale: 0.95 }}
@@ -1026,7 +1054,7 @@ const MergedPodcastPlayer = () => {
             <div style={styles.errorIcon}>
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
             </div>
-            <h3 style={styles.errorTitle}>Processing Failed</h3>
+            <h3 style={styles.errorTitle}>{status === 'cancelled' ? 'Processing Cancelled' : 'Processing Failed'}</h3>
             <p style={styles.errorText}>{error}</p>
             <button style={styles.btnPrimary} onClick={handleBack}>Try Again</button>
           </motion.div>

@@ -447,3 +447,94 @@ describe('MergedPodcastPlayer — tiered rights capabilities', () => {
     expect(screen.getByText('Copy Text')).toBeInTheDocument();
   });
 });
+
+describe('MergedPodcastPlayer — terminal and failure states (regressions)', () => {
+  const advance = async (ms) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+  afterEach(() => jest.useRealTimers());
+
+  test('a single network blip is retried and the page recovers', async () => {
+    jest.useFakeTimers();
+    let calls = 0;
+    authenticatedFetch.mockImplementation((url) => {
+      if (url !== STATUS_URL) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      calls += 1;
+      if (calls === 1) return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({ status: 'transcribing', progress_percent: 40, stage_message: 'Transcribing video...' }),
+      });
+    });
+
+    render(<MergedPodcastPlayer />);
+    await advance(0);
+    await advance(2100); // first retry after 2 s backoff
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('Processing Failed')).not.toBeInTheDocument();
+    expect(screen.getByText('Processing your videos...')).toBeInTheDocument();
+  });
+
+  test('repeated network failures end in a visible error instead of an endless spinner', async () => {
+    jest.useFakeTimers();
+    authenticatedFetch.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
+
+    render(<MergedPodcastPlayer />);
+    for (let i = 0; i < 6; i += 1) await advance(16000);
+
+    expect(screen.getByText('Processing Failed')).toBeInTheDocument();
+    expect(screen.getByText(/Connection to merge server failed/)).toBeInTheDocument();
+    expect(screen.queryByText('Processing your videos...')).not.toBeInTheDocument();
+  });
+
+  test('a cancelled job is never shown as ready and polling stops', async () => {
+    jest.useFakeTimers();
+    let calls = 0;
+    authenticatedFetch.mockImplementation((url) => {
+      if (url !== STATUS_URL) return Promise.reject(new Error(`Unexpected URL in test: ${url}`));
+      calls += 1;
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({
+          status: 'cancelled', stage_message: 'Job was cancelled', error: null,
+          video_component: { status: 'not_requested' }, text_component: { status: 'cancelled' },
+        }),
+      });
+    });
+
+    render(<MergedPodcastPlayer />);
+    await advance(0);
+    const callsAfterFirst = calls;
+    await advance(30000);
+
+    expect(calls).toBe(callsAfterFirst);
+    expect(screen.getByText('Processing Cancelled')).toBeInTheDocument();
+    expect(screen.queryByText('Your summary is ready')).not.toBeInTheDocument();
+  });
+
+  test('a failed job shows its own reason, not a connection error', async () => {
+    jest.useFakeTimers();
+    authenticatedFetch.mockImplementation((url) => {
+      if (url === RESULT_URL) return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) });
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({
+          status: 'error',
+          error: 'WORKER_INTERRUPTED: backend restarted before a safe resumable checkpoint',
+          text_component: { status: 'failed' },
+        }),
+      });
+    });
+
+    render(<MergedPodcastPlayer />);
+    await advance(0);
+
+    expect(screen.getByText(/WORKER_INTERRUPTED/)).toBeInTheDocument();
+    expect(screen.queryByText(/Connection to merge server failed/)).not.toBeInTheDocument();
+  });
+});

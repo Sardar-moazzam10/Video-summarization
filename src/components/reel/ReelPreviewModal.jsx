@@ -6,8 +6,17 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
 
   if (!isOpen || !reelData) return null;
 
-  const downloadUrl = `${API_BASE_URL}${reelData.video_url}?download=true`;
-  const streamUrl = `${API_BASE_URL}${reelData.video_url}`;
+  // <video src> and <a href> cannot send a Bearer header, so the reel is
+  // authorised by the short-lived media token returned from /render.
+  const reelUrl = (download) => {
+    const params = new URLSearchParams();
+    if (reelData.media_token) params.set('token', reelData.media_token);
+    if (download) params.set('download', 'true');
+    const query = params.toString();
+    return `${API_BASE_URL}${reelData.video_url}${query ? `?${query}` : ''}`;
+  };
+  const downloadUrl = reelUrl(true);
+  const streamUrl = reelUrl(false);
 
   const hashtags = '#VidFusion #Shorts #Reels #AI #Summary #Knowledge';
 

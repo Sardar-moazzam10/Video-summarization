@@ -14,6 +14,7 @@ import sys
 from ..core.config import get_settings
 from ..core.database import get_database, close_database
 from ..core.redis_queue import get_redis_settings
+from ..services.job_recovery import ARQ_JOB_TIMEOUT_SECONDS
 
 logging.basicConfig(
     level=logging.INFO,
@@ -80,7 +81,7 @@ class WorkerSettings:
     functions = [run_merge_job]
     redis_settings = get_redis_settings()
     max_jobs = 2          # Strict concurrency limit: max 2 simultaneous video pipelines to protect CPU/RAM
-    job_timeout = 1800   # 30 minutes max execution time per video merge job
+    job_timeout = ARQ_JOB_TIMEOUT_SECONDS   # 30 min; job_recovery relies on this bound
     keep_result = 3600   # Retain completed job status in Redis for 1 hour
     on_startup = startup
     on_shutdown = shutdown
