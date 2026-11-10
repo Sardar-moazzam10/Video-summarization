@@ -170,3 +170,104 @@ def check_grounding(
         longest_unsupported_run=longest_run,
         unsupported_sentences=unsupported_sentences,
     )
+
+
+# =====================================================
+# NAMED-ENTITY GROUNDING
+# =====================================================
+#
+# check_grounding() scores whole sentences, so it is blind to a third failure
+# that real jobs hit: BART-large-CNN (fine-tuned on CNN/DailyMail news) wraps
+# REAL transcript content in INVENTED news-style attributions. Anchor case
+# (Tim Urban + Brene Brown TED talks, 5-min merge):
+#     "Bob Greene says the Monkey has no memory of the past ..."      (0.78)
+#     "CNN's John Sutter says people who have a strong sense ..."     (0.72)
+#     '... a book called "The Power of the Heart" She says ...'        (0.68)
+# Every sentence cleared the 0.65 similarity threshold because most of its
+# words are real, yet "Bob Greene", "CNN", "John Sutter" and "The Power of the
+# Heart" occur 0 times in either transcript. Names are exactly what a reader
+# trusts most, so any sentence naming a person/organisation/title that the
+# source never mentions is dropped -- deterministic, no extra model call.
+
+# Lower-case words allowed inside a capitalised title ("Power of the Heart").
+_NAME_CONNECTORS = {"of", "the", "and", "de", "da", "van", "von", "der", "la", "le", "al", "bin"}
+_WORD_RE = re.compile(r"[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F'\u2019\-.]*")
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _clean_word(word: str) -> str:
+    word = re.sub(r"['\u2019]s$", "", word)      # possessive: CNN's -> CNN
+    return word.strip(".-'\u2019")
+
+
+def _is_capitalised(word: str) -> bool:
+    return bool(word) and word[0].isupper()
+
+
+def _name_candidates(sentence: str) -> List[str]:
+    """Name-like spans: multi-word capitalised runs, acronyms, and capitalised
+    words that are not simply the first word of the sentence."""
+    words = [_clean_word(w) for w in _WORD_RE.findall(sentence)]
+    words = [w for w in words if w]
+    names, run, run_start = [], [], 0
+
+    def flush():
+        caps = [w for w in run if _is_capitalised(w)]
+        while run and not _is_capitalised(run[-1]):
+            run.pop()
+        if not caps:
+            return
+        span = " ".join(run)
+        single = len(caps) == 1
+        if single:
+            word = caps[0]
+            if word in ("I",) or word.startswith(("I'", "I\u2019")):
+                return
+            is_acronym = len(word) >= 2 and word.isupper()
+            if run_start == 0 and not is_acronym:
+                return  # ordinary sentence-initial capital ("The", "When")
+        names.append(span)
+
+    for i, word in enumerate(words):
+        if _is_capitalised(word):
+            if not run:
+                run_start = i
+            run.append(word)
+        elif run and word.lower() in _NAME_CONNECTORS:
+            run.append(word)
+        else:
+            flush()
+            run = []
+    flush()
+    return names
+
+
+def unsupported_names(sentence: str, source_text: str) -> List[str]:
+    """Names in `sentence` that never appear in `source_text`."""
+    source = f" {_fold(source_text)} "
+    missing = []
+    for name in _name_candidates(sentence):
+        folded = _fold(name)
+        # Drop a leading article so "The Power of the Heart" is matched as a phrase.
+        folded = re.sub(r"^(the|a|an) ", "", folded)
+        if folded and f" {folded} " not in source:
+            missing.append(name)
+    return missing
+
+
+def drop_sentences_with_unsupported_names(summary_text: str, source_text: str):
+    """Return (kept_text, dropped) where `dropped` lists (sentence, names)."""
+    kept, dropped = [], []
+    for sentence in _sentence_split(summary_text):
+        missing = unsupported_names(sentence, source_text)
+        if missing:
+            dropped.append((sentence, missing))
+        else:
+            kept.append(sentence)
+    return " ".join(kept).strip(), dropped

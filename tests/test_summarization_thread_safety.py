@@ -90,7 +90,13 @@ async def test_concurrent_multi_chunk_summary_no_gibberish():
     dummy_model = MagicMock()
     # Mock model.generate to just return some valid token IDs
     
-    with patch("transformers.AutoModelForSeq2SeqLM.from_pretrained", return_value=dummy_model):
+    # The dummy token ids decode to "This is a Agency shaped.", and "Agency" is
+    # not in the input, so the named-entity grounding filter would (correctly)
+    # drop it. This test is about tokenizer thread-safety, not content, so the
+    # filter is bypassed here; it has its own tests in test_core_pipeline_fixes.py.
+    passthrough_names = lambda summary, source: (summary, [])
+    with patch("transformers.AutoModelForSeq2SeqLM.from_pretrained", return_value=dummy_model), \
+         patch.object(summarization_service, "drop_sentences_with_unsupported_names", passthrough_names):
         def fake_generate(*args, **kwargs):
             # Return tokens for "This is a clean summary."
             return [[0, 713, 16, 10, 3131, 14216, 4, 2]]

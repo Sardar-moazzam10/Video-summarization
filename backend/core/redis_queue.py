@@ -7,12 +7,28 @@ import logging
 from typing import Optional
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
+from arq.constants import default_queue_name, health_check_key_suffix
 from .config import get_settings
 
 logger = logging.getLogger("redis_queue")
 settings = get_settings()
 
 _redis_pool: Optional[ArqRedis] = None
+
+# The ARQ worker rewrites this key every WORKER_HEALTH_CHECK_SECONDS with a TTL
+# of that interval + 1 s, so it disappears about a minute after a worker dies.
+# (ARQ's default interval is 3600 s, which would hide a dead worker for an hour.)
+WORKER_HEALTH_CHECK_SECONDS = 60
+WORKER_HEALTH_KEY = default_queue_name + health_check_key_suffix
+
+
+async def worker_is_alive(pool: ArqRedis) -> bool:
+    """True when an ARQ worker has reported health within the last interval."""
+    try:
+        return bool(await pool.exists(WORKER_HEALTH_KEY))
+    except Exception as exc:
+        logger.warning("Could not read ARQ worker health key: %s", exc)
+        return False
 
 
 def get_redis_settings() -> RedisSettings:
@@ -73,6 +89,17 @@ async def enqueue_merge_job(job_id: str) -> bool:
     """
     pool = await get_redis_pool()
     if pool is None:
+        return False
+
+    # Redis being reachable is not enough: with no ARQ worker consuming the
+    # queue, the job would sit at "pending" forever. Only enqueue when a worker
+    # has written its health-check key recently; otherwise let the caller run
+    # the job in-process (same fallback as when Redis is down).
+    if not await worker_is_alive(pool):
+        logger.warning(
+            "No live ARQ worker (missing %s); running job %s in-process instead of queueing it.",
+            WORKER_HEALTH_KEY, job_id,
+        )
         return False
 
     try:
