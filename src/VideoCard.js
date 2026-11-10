@@ -37,7 +37,8 @@ const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMer
   const handleWatchHere = async () => {
     setLoading(true);
     await saveToHistory('watch');
-    setTimeout(() => navigate('/video-player', { state: { video, videosList } }), 300);
+    // Video id in the URL so the link still works when shared or opened in a new tab.
+    setTimeout(() => navigate(`/video-player/${encodeURIComponent(videoId)}`, { state: { video, videosList } }), 300);
   };
 
   const handleWatchYouTube = async () => {

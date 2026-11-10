@@ -686,7 +686,7 @@ const SearchByKeywordsPage = () => {
                 <div className="vc-actions">
                   <button
                     className="vc-btn vc-btn--primary"
-                    onClick={() => navigate('/video-player', { state: { video: result.video, videosList: results.map((r) => r.video) } })}
+                    onClick={() => navigate(`/video-player/${encodeURIComponent(videoId)}`, { state: { video: result.video, videosList: results.map((r) => r.video) } })}
                   >
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                     Watch

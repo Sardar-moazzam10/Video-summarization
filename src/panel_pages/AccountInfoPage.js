@@ -3,6 +3,15 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import './PanelStyles.css';
 import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
+import { extractErrorMessage } from '../utils/apiError.js';
+
+// Parse a response and throw the server's own message on any non-2xx, so a
+// rejected request can never be reported (or acted on) as a success.
+const readOrThrow = async (res, fallback) => {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(extractErrorMessage(data, fallback));
+  return data;
+};
 
 const sidebarLinks = [
   { path: '/account-info', label: 'Account Info', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> },
@@ -35,30 +44,31 @@ const AccountInfoPage = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(userData)
     })
-      .then(res => res.json())
+      .then(res => readOrThrow(res, 'Update failed.'))
       .then(data => {
         setMessage(data.message || 'Updated successfully');
         setMsgType('success');
-        if (userData.username && userData.username !== username) {
+        // Only adopt the username the server confirms it saved.
+        if (data.newUsername && data.newUsername !== username) {
           const currentUser = JSON.parse(localStorage.getItem('user'));
-          currentUser.username = userData.username;
+          currentUser.username = data.newUsername;
           localStorage.setItem('user', JSON.stringify(currentUser));
           window.location.reload();
         }
       })
-      .catch(() => { setMessage('Update failed.'); setMsgType('error'); });
+      .catch((err) => { setMessage(err.message || 'Update failed.'); setMsgType('error'); });
   };
 
   const handleDelete = () => {
     authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/delete/${username}`, { method: 'DELETE' })
-      .then(res => res.json())
-      .then(data => {
+      .then(res => readOrThrow(res, 'Account deletion failed.'))
+      .then(() => {
         localStorage.removeItem('user');
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         window.location.href = '/login';
       })
-      .catch(() => { setMessage('Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); });
+      .catch((err) => { setMessage(err.message || 'Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); });
   };
 
   return (

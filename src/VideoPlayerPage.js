@@ -106,7 +106,7 @@ const VideoPlayerPage = () => {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.3, delay: 0.2 + i * 0.05 }}
                     style={styles.videoCard}
-                    onClick={() => navigate('/video-player', { state: { video: vid, videosList } })}
+                    onClick={() => navigate(`/video-player/${encodeURIComponent(id)}`, { state: { video: vid, videosList } })}
                   >
                     <div style={styles.thumbWrap}>
                       <img
