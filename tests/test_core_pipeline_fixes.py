@@ -124,3 +124,22 @@ def test_summarizer_applies_the_name_check_to_each_chunk():
         out = service._summarize_chunk(SOURCE * 3, 60, config)
     assert "Bob Greene" not in out and "CNN" not in out
     assert "I'm enough" in out
+
+
+# 4. Cold start loaded the embedding model twice: one network-checked load that
+#    was immediately thrown away, then the local-cache load (2.2 s of 3.5 s wasted).
+
+def test_embedding_model_is_constructed_once_on_cold_start():
+    import sys
+    import types
+    from backend.services import fusion_engine
+
+    calls = []
+    fake_module = types.SimpleNamespace(
+        SentenceTransformer=lambda name, **kw: calls.append(kw) or object())
+    with patch.dict(sys.modules, {"sentence_transformers": fake_module}), \
+         patch.object(fusion_engine, "_sentence_transformer", None):
+        model = fusion_engine.get_sentence_transformer()
+    assert model is not None
+    assert len(calls) == 1, calls
+    assert calls[0].get("local_files_only") is True  # cached copy first, no network
