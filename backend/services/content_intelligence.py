@@ -419,6 +419,70 @@ def _chapters(plan: ContentPlan) -> List[Dict[str, Any]]:
     return chapters
 
 
+# Best Quotes / Action Steps are taken verbatim from the selected source
+# clips, never generated: a quote that is not in the transcript must not exist.
+_STAGE_MARKER = re.compile(r"\((?:laughter|applause|music|cheering|laughs)\)", re.I)
+_LEADING_CONNECTOR = re.compile(r"^(?:(?:and|so|but|well|now|okay|um|uh)[,]?\s+)+", re.I)
+_ADVICE = re.compile(
+    r"^(?:start|stop|try|make|take|ask|remember|keep|find|write|give|focus|practice|"
+    r"choose|set|build|learn|spend|avoid|accept|stay|track|plan|don't|do not|never|always)\b"
+    r"|\b(?:you|we) (?:should|need to|have to|must|ought to)\b"
+    r"|\bi (?:encourage|urge|recommend|suggest) (?:you|that you)\b",
+    re.I,
+)
+
+
+def _source_sentences(blocks: Sequence[ContentBlock]) -> List[str]:
+    """Complete, clean source sentences, each still a verbatim span of a block."""
+    out: List[str] = []
+    for block in blocks:
+        text = _STAGE_MARKER.sub(" ", block.clean_text)
+        for raw in _SENTENCE_SPLIT.split(" ".join(text.split())):
+            sentence = _LEADING_CONNECTOR.sub("", raw.strip())
+            if (not sentence or sentence[-1:] not in ".!" or sentence.endswith("...")
+                    or any(mark in sentence for mark in ('"', "“", "”", "--"))
+                    or not sentence[0].isalpha() or _INCOMPLETE_END.search(sentence)):
+                continue
+            out.append(sentence[0].upper() + sentence[1:])
+    return list(dict.fromkeys(out))
+
+
+def _is_verbatim(sentence: str, source: str) -> bool:
+    norm = lambda value: " ".join(_WORD.findall(value.casefold()))
+    return norm(sentence) in norm(source)
+
+
+def _best_quotes(blocks, takeaways, embedder=None, limit: int = 4) -> List[Dict[str, str]]:
+    source = " ".join(block.clean_text for block in blocks)
+    taken = [set(_words(t.casefold())) for t in takeaways]
+    candidates = []
+    for sentence in _source_sentences(blocks):
+        words = set(_words(sentence.casefold()))
+        if not (8 <= len(_words(sentence)) <= 30) or _ADVICE.search(sentence):
+            continue
+        if any(len(words & t) / max(len(words | t), 1) >= 0.6 for t in taken):
+            continue  # already shown as a takeaway
+        if _is_verbatim(sentence, source):
+            candidates.append(sentence)
+    if len(candidates) < 2:
+        return []
+    try:
+        vectors = embedder.encode(candidates, show_progress_bar=False) if embedder is not None \
+            else _fallback_vectors(candidates)
+    except Exception:
+        vectors = _fallback_vectors(candidates)
+    chosen = sorted(_select_diverse(candidates, vectors, [0.5] * len(candidates), limit))
+    return [{"text": candidates[index], "speaker": ""} for index in chosen]
+
+
+def _action_steps(blocks, limit: int = 5) -> List[str]:
+    source = " ".join(block.clean_text for block in blocks)
+    steps = [sentence for sentence in _source_sentences(blocks)
+             if 6 <= len(_words(sentence)) <= 30 and _ADVICE.search(sentence)
+             and _is_verbatim(sentence, source)][:limit]
+    return steps if len(steps) >= 2 else []  # one stray imperative is not a plan
+
+
 def enrich_summary(
     summary_text: str,
     plan: Optional[ContentPlan],
@@ -490,12 +554,19 @@ def enrich_summary(
         else (_chapters(plan) if plan else [])
     )
     timings["chapters"] = round(perf_counter() - stage_started, 4)
+
+    stage_started = perf_counter()
+    best_quotes = _best_quotes(blocks, takeaways, embedder)
+    action_steps = _action_steps(blocks)
+    timings["quotes_and_action_steps"] = round(perf_counter() - stage_started, 4)
     timings["total_enrichment"] = round(perf_counter() - total_started, 4)
 
     return RichOutput(
         summary=summary_text,
         tldr=tldr,
         key_takeaways=takeaways,
+        best_quotes=best_quotes,
+        action_steps=action_steps,
         chapters=chapters,
         style_applied=style,
     ), topics
