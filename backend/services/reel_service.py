@@ -111,6 +111,7 @@ class ReelService:
                 "title": "Top Highlight Moment",
                 "text": rich_output.get("tldr") or "Top key insight from the merged highlight video.",
                 "start_time": 0.0,
+                "timeline": "highlight",  # position in the merged video, not a source
                 "duration_seconds": 30.0,
                 "video_id": (job_data.get("video_ids") or [""])[0],
                 "is_cc_by": aggregate_eligible,
@@ -141,6 +142,51 @@ class ReelService:
         await comm.save(output_path)
         return output_path
 
+    @staticmethod
+    def _resolve_source(job_id: str, job_data: Dict[str, Any], candidate: Dict[str, Any]):
+        """
+        Pick the file to cut and where the moment starts inside that file.
+
+        Candidate start times from chapters and highlight_segments are positions
+        in the ORIGINAL source video. They used to be applied to the merged
+        highlight video and clamped to 15 s, so every reel showed the same
+        footage. Prefer the downloaded source (exact moment); otherwise map the
+        moment to its position in the merged video, which is highlight_segments
+        joined back to back in "order".
+        """
+        merged = job_data.get("video_path")
+        has_merged = bool(merged) and os.path.exists(merged)
+        start = float(candidate["start_time"])
+
+        if candidate.get("timeline") == "highlight":
+            if has_merged:
+                return merged, start
+            raise RuntimeError("Source video file is not available on disk.")
+
+        vid = candidate.get("video_id")
+        if vid:
+            try:
+                from video_cache_manager import get_video_cache_manager
+                cached = get_video_cache_manager().get_cached_video(vid)
+            except Exception:
+                cached = None
+            dl_path = os.path.join("audio_cache", "video_downloads", job_id, f"{vid}.mp4")
+            for path in (cached, dl_path):
+                if path and os.path.exists(path):
+                    return path, start
+
+        if has_merged:
+            position = 0.0
+            ordered = sorted(job_data.get("highlight_segments") or [], key=lambda s: s.get("order", 0))
+            for seg in ordered:
+                seg_start = float(seg.get("start_time", 0.0))
+                seg_end = float(seg.get("end_time", seg_start))
+                if seg.get("video_id") == vid and seg_start - 0.5 <= start < seg_end:
+                    return merged, position + max(0.0, start - seg_start)
+                position += max(0.0, seg_end - seg_start)
+
+        raise RuntimeError("Source video file is not available on disk.")
+
     async def render_reel(
         self,
         job_id: str,
@@ -162,31 +208,8 @@ class ReelService:
         else:
             candidate = candidates[candidate_idx]
 
-        # Determine source video file
-        # Priority: Rendered highlight reel or downloaded video source
-        source_video = job_data.get("video_path")
-        is_from_highlight_reel = True
-
-        if not source_video or not os.path.exists(source_video):
-            # Check source video cache for this candidate's video_id
-            vid = candidate.get("video_id")
-            cache_path = os.path.join("audio_cache", "video_cache", f"{vid}.mp4")
-            dl_path = os.path.join("audio_cache", "video_downloads", job_id, f"{vid}.mp4")
-            if os.path.exists(cache_path):
-                source_video = cache_path
-                is_from_highlight_reel = False
-            elif os.path.exists(dl_path):
-                source_video = dl_path
-                is_from_highlight_reel = False
-            else:
-                raise RuntimeError("Source video file is not available on disk.")
-
-        start_time = candidate["start_time"]
+        source_video, start_time = self._resolve_source(job_id, job_data, candidate)
         duration = candidate["duration_seconds"]
-
-        # If pulling from the already merged highlight reel, ensure start_time doesn't exceed reel duration
-        if is_from_highlight_reel:
-            start_time = max(0.0, min(start_time, 15.0))
 
         reel_filename = f"reel_{job_id}_{candidate['id']}_{audio_mode}.mp4"
         output_path = str(self.output_dir / reel_filename)
