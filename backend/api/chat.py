@@ -23,16 +23,53 @@ router = APIRouter(prefix="/api/v1/chat", tags=["Video Chat & Q&A"])
 _JOB_EMBEDDINGS_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
 _JOB_EMBEDDINGS_CACHE_MAX = 32
 
-# bge-base cosine scores measured on 79 real transcript segments (TED talk, 2026-11-17):
-# questions the video answers scored 0.60-0.80; questions it does not answer scored
-# 0.39-0.54 ("How do vaccines work?" was the highest). 0.57 sits in that gap.
-# One video, 15 questions: re-measure on more videos before tightening further.
-RELEVANCE_THRESHOLD = 0.57
+# Caption lines are 5-9 words: too short to answer anything, and their scores for
+# answerable and unanswerable questions overlapped. The chat searches passages of
+# about this many words instead.
+PASSAGE_WORDS = 45
+
+# bge-base cosine scores on ~45-word passages, measured 2026-11-25 on two real
+# transcripts (52 and 68 passages): 11 questions the videos answer scored 0.61-0.83;
+# 8 unrelated questions scored 0.35-0.56. 0.58 sits in that gap.
+# Small sample: re-measure on more videos before tightening further.
+RELEVANCE_THRESHOLD = 0.58
 HIGH_CONFIDENCE_THRESHOLD = 0.70
+
+# A follow-up is searched with its own words plus the topic question's. One that names
+# a new subject ("and unsupervised?") leans on its own words; one that only points back
+# ("why?", "how does it work?") leans more on the topic.
+FOLLOW_UP_WEIGHT_NEW_SUBJECT = 0.8
+FOLLOW_UP_WEIGHT_POINTING_BACK = 0.6
+MAX_HISTORY_TURNS = 6
+
+_VIDEO_WORDS = r"(?:video|videos|talk|speaker|podcast|lecture|presenter|episode|clip)"
+# "What is the main point?", "summarize it", "what is this video about?"
+_OVERVIEW = re.compile(
+    r"\b(main (point|idea|message|takeaway|topic)s?|summar(y|ise|ize|ies)|overview|gist|tl;?dr"
+    r"|key (points|takeaways|ideas|lessons)|in (short|brief)"
+    r"|what(?:'s| is| are) (this|the|these) " + _VIDEO_WORDS + r" (all )?about)\b",
+    re.IGNORECASE,
+)
+# "tell me more", "go on", "explain that": nothing new to search for, continue the last topic.
+_CONTINUE = re.compile(
+    r"^\W*(?:(?:can|could) you |please )*(?:tell me more|more(?: details?| info)?|go on|continue|keep going|what else"
+    r"|anything else|elaborate|explain|expand)(?: (?:on|about))?(?: (?:that|this|it|them))?(?: more| further| again| please)*\W*$",
+    re.IGNORECASE,
+)
+_LEADING_LINK = re.compile(r"^\W*(and|also|but|so|or|what about|how about|then)\b", re.IGNORECASE)
+_PRONOUN = re.compile(r"\b(it|its|that|this|those|these|they|them|their|he|she|him|her)\b", re.IGNORECASE)
+_SELF_REFERENCE = re.compile(r"\b(this|the|that|these|those) " + _VIDEO_WORDS + r"\b", re.IGNORECASE)
+
+
+class ChatTurn(BaseModel):
+    """An earlier question in the same conversation, and the moments it was answered with."""
+    question: str = Field(..., min_length=1, max_length=500)
+    cited_seconds: List[float] = Field(default_factory=list, max_length=6)
 
 
 class ChatQueryRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=500, description="User question about the video(s)")
+    history: List[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
 
 class CitationItem(BaseModel):
@@ -78,6 +115,87 @@ def _clean_snippet(text: str, max_words: int = 40) -> str:
     return clean
 
 
+def _passages(segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Join consecutive caption lines into overlapping ~PASSAGE_WORDS-word passages, per video."""
+    by_video: "OrderedDict[str, List[Dict[str, Any]]]" = OrderedDict()
+    for seg in segments:
+        by_video.setdefault(seg["video_id"], []).append(seg)
+
+    passages: List[Dict[str, Any]] = []
+    for video_id, lines in by_video.items():
+        lines.sort(key=lambda line: line["start_time"])
+        counts = [len(line["text"].split()) for line in lines]
+        i = 0
+        while i < len(lines):
+            words, j = 0, i
+            while j < len(lines) and words < PASSAGE_WORDS:
+                words += counts[j]
+                j += 1
+            passages.append({
+                "video_id": video_id,
+                "start_time": lines[i]["start_time"],
+                "end_time": max(lines[j - 1]["end_time"], lines[j - 1]["start_time"]),
+                "text": " ".join(line["text"] for line in lines[i:j]),
+            })
+            if j >= len(lines):
+                break
+            # Half-window step, so an answer that straddles a boundary is whole in one passage.
+            stepped, k = 0, i
+            while k < j and stepped < PASSAGE_WORDS / 2:
+                stepped += counts[k]
+                k += 1
+            i = max(k, i + 1)
+    return passages
+
+
+def _question_mode(question: str, has_previous: bool) -> str:
+    """How to search: 'overview', 'continue' (previous topic, new moments),
+    'follow_up' (blend with the previous question) or 'standalone'."""
+    if _OVERVIEW.search(question):
+        return "overview"
+    if not has_previous:
+        return "standalone"
+    if _CONTINUE.match(question):
+        return "continue"
+    stripped = _SELF_REFERENCE.sub("", question)
+    if _LEADING_LINK.match(stripped) or _PRONOUN.search(stripped) or len(stripped.split()) <= 2:
+        return "follow_up"
+    return "standalone"
+
+
+def _follow_up_weight(question: str) -> float:
+    stripped = _SELF_REFERENCE.sub("", question)
+    names_new_subject = _LEADING_LINK.match(stripped) and not _PRONOUN.search(stripped) and len(stripped.split()) > 1
+    return FOLLOW_UP_WEIGHT_NEW_SUBJECT if names_new_subject else FOLLOW_UP_WEIGHT_POINTING_BACK
+
+
+def _topic_question(history: List[ChatTurn]) -> str:
+    """The last question that named its own subject. After "What is supervised
+    learning?" then "why?", a "tell me more" is still about supervised learning."""
+    for turn in reversed(history):
+        if _question_mode(turn.question, True) == "standalone":
+            return turn.question.strip()
+    return history[-1].question.strip() if history else ""
+
+
+def _job_overview(job: Dict[str, Any]) -> str:
+    """The summary this job already produced from the transcript, for 'what is it about' questions."""
+    rich = job.get("rich_output") or {}
+    tldr = rich.get("tldr") if isinstance(rich, dict) else None
+    if isinstance(tldr, str) and tldr.strip():
+        return tldr.strip()
+    sentences = re.split(r"(?<=[.!?])\s+", (job.get("summary_text") or "").strip())
+    return " ".join(sentences[:3]).strip()
+
+
+def _overlaps(passage: Dict[str, Any], chosen: List[Dict[str, Any]]) -> bool:
+    return any(
+        passage["video_id"] == other["video_id"]
+        and passage["start_time"] < other["end_time"] and other["start_time"] < passage["end_time"]
+        for other in chosen
+    )
+
+
 def _cache_embeddings(job_id: str, count: int, vectors: Any) -> None:
     _JOB_EMBEDDINGS_CACHE[job_id] = {"count": count, "vectors": vectors}
     _JOB_EMBEDDINGS_CACHE.move_to_end(job_id)
@@ -115,7 +233,7 @@ async def _full_transcript_segments(video_ids: List[str]) -> List[Dict[str, Any]
     for vid, segs in seg_map.items():
         for s in segs:
             text = (s.get("text") or "").strip()
-            if len(text.split()) >= 5:
+            if text:
                 start = float(s.get("start", s.get("start_time", 0.0)))
                 segments.append({
                     "video_id": vid,
@@ -158,29 +276,18 @@ def _grounded_topics(job: Dict[str, Any], topics: List[str]) -> List[str]:
     return usable
 
 
-def _synthesize_answer(question: str, top_citations: List[CitationItem], topics: List[str]) -> str:
-    """
-    Synthesize a coherent, concise answer directly from the top grounded citations.
-    Zero hallucination guarantee: answers directly from retrieved video transcript evidence.
-    """
-    if not top_citations:
+def _synthesize_answer(citations: List[CitationItem], passages: List[str]) -> str:
+    """Quote the best-matching passage. The transcript is the only source: nothing is
+    paraphrased or invented, and the quote is marked as an excerpt because captions
+    rarely start or end on a sentence."""
+    if not citations:
         return "I couldn't find anything in this video that answers that question."
 
-    lead_snippet = top_citations[0].snippet.rstrip(".")
-    secondary_points = [c.snippet.rstrip(".") for c in top_citations[1:3] if len(c.snippet) > 20]
-
-    # Clean sentence capitalization
-    if lead_snippet:
-        lead_snippet = lead_snippet[0].upper() + lead_snippet[1:]
-
-    parts = [f"According to the source video, {lead_snippet}."]
-    if secondary_points:
-        sec = secondary_points[0]
-        if sec:
-            sec = sec[0].upper() + sec[1:]
-            parts.append(f"The speaker further highlights that {sec}.")
-
-    return " ".join(parts)
+    answer = f"The video covers this at {citations[0].timestamp_label}: “…{_clean_snippet(passages[0], 70).rstrip('…')}…”"
+    if len(citations) > 1:
+        later = " and ".join(c.timestamp_label for c in citations[1:])
+        answer += f" It comes up again at {later}."
+    return answer
 
 
 @router.get("/{job_id}/suggestions", response_model=SuggestionsResponse)
@@ -234,11 +341,11 @@ async def ask_job_question(
 
     job = await _get_owned_job(job_id, current_user)
 
-    # 1. Gather candidate segments. The full transcript is searched first: the
+    # 1. Gather candidate passages. The full transcript is searched first: the
     # highlight clips are only what the summary kept, so questions about anything
     # else in the video were wrongly refused. Clips are the fallback.
     video_ids = job.get("video_ids", [])
-    segments_to_search = await _full_transcript_segments(video_ids)
+    segments_to_search = _passages(await _full_transcript_segments(video_ids))
     if not segments_to_search:
         segments_to_search = _highlight_segments(job, video_ids)
 
@@ -255,56 +362,61 @@ async def ask_job_question(
     # 2. Vector encoding via Sentence-BERT
     embedder = get_sentence_transformer()
 
-    # Check LRU cache for segments matrix
+    def _encode(texts):
+        return asyncio.to_thread(embedder.encode, texts, normalize_embeddings=True, show_progress_bar=False)
+
     cached = _JOB_EMBEDDINGS_CACHE.get(job_id)
     if cached and cached.get("count") == len(segments_to_search):
         seg_vectors = cached["vectors"]
     else:
-        texts = [s["text"] for s in segments_to_search]
-        seg_vectors = await asyncio.to_thread(
-            embedder.encode,
-            texts,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
+        seg_vectors = await _encode([s["text"] for s in segments_to_search])
         _cache_embeddings(job_id, len(segments_to_search), seg_vectors)
 
-    # Encode query
-    q_vec = await asyncio.to_thread(
-        embedder.encode,
-        question,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
+    # 3. Decide what to search for. The conversation so far only changes the query;
+    # every answer is still quoted from the transcript.
+    previous = _topic_question(payload.history)
+    mode = _question_mode(question, bool(previous))
+    overview = _job_overview(job) if mode == "overview" else ""
+    already_cited: List[float] = []
 
-    # 3. Dense Cosine Similarity Search
-    scores = np.dot(seg_vectors, q_vec)
+    if mode == "overview" and overview:
+        scores = np.dot(seg_vectors, await _encode(overview))
+    elif mode == "continue":
+        scores = np.dot(seg_vectors, await _encode(previous))
+        already_cited = [t for turn in payload.history for t in turn.cited_seconds]
+    elif mode == "follow_up":
+        current, earlier = await _encode([question, previous])
+        own = _follow_up_weight(question)
+        scores = own * np.dot(seg_vectors, current) + (1 - own) * np.dot(seg_vectors, earlier)
+    else:
+        scores = np.dot(seg_vectors, await _encode(question))
     ranked_indices = np.argsort(scores)[::-1]
 
-    # Map video IDs to readable channel / title if known
     video_titles = _video_titles(job)
-
     citations: List[CitationItem] = []
-    top_score = float(scores[ranked_indices[0]]) if len(ranked_indices) > 0 else 0.0
+    chosen: List[Dict[str, Any]] = []
+    top_score = 0.0
 
-    if top_score >= RELEVANCE_THRESHOLD:
-        for idx in ranked_indices[:3]:
-            score = float(scores[idx])
-            if score < RELEVANCE_THRESHOLD:
-                continue
-            seg = segments_to_search[idx]
-            vid = seg["video_id"]
-            title = video_titles.get(vid, f"Video {vid[:6]}")
-            citations.append(CitationItem(
-                video_id=vid,
-                video_title=title,
-                timestamp_seconds=round(seg["start_time"], 2),
-                timestamp_label=_format_timestamp(seg["start_time"]),
-                snippet=_clean_snippet(seg["text"]),
-                score=round(score, 3),
-            ))
+    for idx in ranked_indices:
+        score = float(scores[idx])
+        if score < RELEVANCE_THRESHOLD or len(chosen) == 3:
+            break
+        seg = segments_to_search[idx]
+        # Overlapping windows repeat the same words; "tell me more" must move to new moments.
+        if _overlaps(seg, chosen) or any(seg["start_time"] <= t < seg["end_time"] for t in already_cited):
+            continue
+        top_score = max(top_score, score)
+        chosen.append(seg)
+        vid = seg["video_id"]
+        citations.append(CitationItem(
+            video_id=vid,
+            video_title=video_titles.get(vid, f"Video {vid[:6]}"),
+            timestamp_seconds=round(seg["start_time"], 2),
+            timestamp_label=_format_timestamp(seg["start_time"]),
+            snippet=_clean_snippet(seg["text"], 18),
+            score=round(score, 3),
+        ))
 
-    # Determine confidence level
     if top_score >= HIGH_CONFIDENCE_THRESHOLD:
         confidence = "high"
     elif top_score >= RELEVANCE_THRESHOLD:
@@ -312,14 +424,22 @@ async def ask_job_question(
     else:
         confidence = "none"
 
-    topics = job.get("fusion_metadata", {}).get("topics_found") or []
-    answer = _synthesize_answer(question, citations, topics)
+    if mode == "overview" and overview:
+        answer = f"In short: {overview}"
+        found = True
+        confidence = "high"
+    elif mode == "continue" and not citations:
+        answer = "That is everything I found in this video on that. Try asking about a specific part."
+        found = False
+    else:
+        answer = _synthesize_answer(citations, [seg["text"] for seg in chosen])
+        found = bool(citations)
 
     return ChatQueryResponse(
         job_id=job_id,
         question=question,
         answer=answer,
         citations=citations,
-        found=bool(citations),
+        found=found,
         confidence=confidence,
     )

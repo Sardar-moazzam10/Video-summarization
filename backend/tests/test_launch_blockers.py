@@ -334,8 +334,9 @@ def test_related_question_is_found_with_real_title():
 
 
 def test_refusal_never_embeds_a_topic_string():
-    text = chat_api._synthesize_answer("q", [], ["think absolute honesty"])
-    assert "think absolute honesty" not in text
+    # The refusal takes no topic input at all, so a keyword-extracted label cannot leak into it.
+    text = chat_api._synthesize_answer([], [])
+    assert text == "I couldn't find anything in this video that answers that question."
 
 
 def test_suggestions_only_use_topics_that_appear_in_the_summary():

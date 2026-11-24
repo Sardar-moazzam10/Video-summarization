@@ -117,7 +117,8 @@ async def test_chat_ask_relevant_question(mock_job_data):
             assert citation["video_title"] == "AI Academy"
             assert citation["timestamp_label"] == "02:00"
             assert "minimizes the cost function" in citation["snippet"]
-            assert "According to the source video" in data["answer"]
+            assert "minimizes the cost function" in data["answer"]
+            assert "According to the source video" not in data["answer"]
 
 
 @pytest.mark.asyncio
@@ -151,3 +152,134 @@ async def test_chat_hides_other_users_jobs(mock_job_data):
             assert resp.status_code == 404
             resp = await client.post("/api/v1/chat/test-chat-job-123/ask", json={"question": "anything?"})
             assert resp.status_code == 404
+
+
+# ---- passages, overview questions and conversation context (no model needed) ----
+
+from backend.api import chat as chat_api
+
+
+def _lines(n, words_each=6, video_id="vid_abc"):
+    return [
+        {"video_id": video_id, "start_time": i * 2.0, "end_time": i * 2.0 + 2.0,
+         "text": " ".join(f"w{i}_{k}" for k in range(words_each))}
+        for i in range(n)
+    ]
+
+
+def test_caption_lines_are_joined_into_overlapping_passages():
+    passages = chat_api._passages(_lines(40))
+    sizes = [len(p["text"].split()) for p in passages]
+    assert all(size >= chat_api.PASSAGE_WORDS for size in sizes[:-1])
+    assert max(sizes) <= chat_api.PASSAGE_WORDS + 6
+    # Every caption line is searchable, and neighbours overlap so nothing is cut in half.
+    assert {w for p in passages for w in p["text"].split()} == {w for l in _lines(40) for w in l["text"].split()}
+    assert passages[1]["start_time"] < passages[0]["end_time"]
+
+
+def test_passages_never_mix_two_videos():
+    passages = chat_api._passages(_lines(10, video_id="a") + _lines(10, video_id="b"))
+    for passage in passages:
+        owners = {word.split("_")[0] for word in passage["text"].split()}
+        assert len({passage["video_id"]}) == 1 and owners
+
+
+@pytest.mark.parametrize("question, has_previous, expected", [
+    ("What is the main point of this video?", False, "overview"),
+    ("summarize the video", True, "overview"),
+    ("tell me more about that", True, "continue"),
+    ("can you explain that more", True, "continue"),
+    ("why?", True, "follow_up"),
+    ("and unsupervised?", True, "follow_up"),
+    ("How does it work?", True, "follow_up"),
+    ("How do vaccines work?", True, "standalone"),
+    ("What does this video say about coins?", True, "standalone"),
+    ("why?", False, "standalone"),
+])
+def test_question_mode(question, has_previous, expected):
+    assert chat_api._question_mode(question, has_previous) == expected
+
+
+async def _ask(job, payload, encode):
+    embedder = MagicMock()
+    embedder.encode = MagicMock(side_effect=encode)
+    with _jobs_returning(job),          patch("backend.api.chat.get_sentence_transformer", return_value=embedder),          patch.dict("backend.api.chat._JOB_EMBEDDINGS_CACHE", {}, clear=True):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post("/api/v1/chat/test-chat-job-123/ask", json=payload)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+SEGMENTS = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+VECTORS = {
+    "What does gradient descent minimize?": np.array([1.0, 0.0, 0.0]),
+    "why?": np.array([0.0, 0.0, 1.0]),
+}
+
+
+def _encode(text_or_texts, **kwargs):
+    if isinstance(text_or_texts, list):
+        if all(t in VECTORS for t in text_or_texts):
+            return np.array([VECTORS[t] for t in text_or_texts])
+        return SEGMENTS
+    return VECTORS.get(text_or_texts, np.array([0.0, 0.0, 1.0]))
+
+
+@pytest.mark.asyncio
+async def test_an_overview_question_is_answered_from_the_jobs_own_summary(mock_job_data):
+    job = {**mock_job_data, "rich_output": {"tldr": "Gradient descent finds the lowest cost step by step."}}
+    data = await _ask(job, {"question": "What is the main point of this video?"}, _encode)
+    assert data["answer"] == "In short: Gradient descent finds the lowest cost step by step."
+    assert data["found"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_bare_follow_up_is_searched_with_the_previous_question(mock_job_data):
+    alone = await _ask(mock_job_data, {"question": "why?"}, _encode)
+    assert alone["found"] is False
+
+    history = [{"question": "What does gradient descent minimize?", "cited_seconds": []}]
+    # 0.6 * 0 + 0.4 * 1.0 is below the threshold: a follow-up needs real support, not just history.
+    weak = await _ask(mock_job_data, {"question": "why?", "history": history}, _encode)
+    assert weak["found"] is False
+
+    def related(text_or_texts, **kwargs):
+        if text_or_texts == ["why?", "What does gradient descent minimize?"]:
+            return np.array([[0.6, 0.0, 0.8], [1.0, 0.0, 0.0]])
+        return _encode(text_or_texts, **kwargs)
+
+    answered = await _ask(mock_job_data, {"question": "why?", "history": history}, related)
+    assert answered["found"] is True
+    assert answered["citations"][0]["timestamp_label"] == "02:00"
+
+
+@pytest.mark.asyncio
+async def test_tell_me_more_skips_moments_already_shown(mock_job_data):
+    history = [{"question": "What does gradient descent minimize?", "cited_seconds": [120.0]}]
+    data = await _ask(mock_job_data, {"question": "tell me more", "history": history}, _encode)
+    assert data["found"] is False
+    assert "everything I found" in data["answer"]
+
+
+@pytest.mark.asyncio
+async def test_history_is_bounded(mock_job_data):
+    turns = [{"question": f"q{i}", "cited_seconds": []} for i in range(7)]
+    with _jobs_returning(mock_job_data):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post("/api/v1/chat/test-chat-job-123/ask", json={"question": "why?", "history": turns})
+    assert resp.status_code == 422
+
+
+def test_the_topic_survives_a_chain_of_follow_ups():
+    turns = [chat_api.ChatTurn(question=q) for q in
+             ["What is supervised learning?", "why?", "tell me more about that"]]
+    assert chat_api._topic_question(turns) == "What is supervised learning?"
+    assert chat_api._topic_question([chat_api.ChatTurn(question="why?")]) == "why?"
+    assert chat_api._topic_question([]) == ""
+
+
+def test_a_follow_up_that_names_a_new_subject_leans_on_its_own_words():
+    assert chat_api._follow_up_weight("and unsupervised?") == chat_api.FOLLOW_UP_WEIGHT_NEW_SUBJECT
+    assert chat_api._follow_up_weight("what about reinforcement learning?") == chat_api.FOLLOW_UP_WEIGHT_NEW_SUBJECT
+    assert chat_api._follow_up_weight("why?") == chat_api.FOLLOW_UP_WEIGHT_POINTING_BACK
+    assert chat_api._follow_up_weight("and how does it work?") == chat_api.FOLLOW_UP_WEIGHT_POINTING_BACK

@@ -3,6 +3,22 @@ import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
 import { loadChatHistory, saveChatHistory } from '../../utils/chatHistory.js';
 import './chat.css';
 
+// Earlier questions and the moments they were answered with, so a follow-up like
+// "why?" or "tell me more" is understood. The server caps this at 6 turns.
+export const conversationTurns = (messages) => {
+  const turns = [];
+  messages.forEach((message, index) => {
+    if (message.sender !== 'user') return;
+    const reply = messages[index + 1];
+    const cited = reply?.sender === 'assistant' ? (reply.citations || []) : [];
+    turns.push({
+      question: String(message.text).slice(0, 500),
+      cited_seconds: cited.map((c) => c.timestamp_seconds).filter(Number.isFinite).slice(0, 6),
+    });
+  });
+  return turns.slice(-6);
+};
+
 export default function VideoChatPanel({ mergeId, onSeek }) {
   const [messages, setMessages] = useState(() => loadChatHistory(mergeId));
   const [input, setInput] = useState('');
@@ -78,7 +94,7 @@ export default function VideoChatPanel({ mergeId, onSeek }) {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/chat/${mergeId}/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: textToSend }),
+        body: JSON.stringify({ question: textToSend, history: conversationTurns(messages) }),
       });
 
       if (!res.ok) {

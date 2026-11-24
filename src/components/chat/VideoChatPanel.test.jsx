@@ -86,3 +86,27 @@ describe('VideoChatPanel Component', () => {
     expect(mockSeek).toHaveBeenCalledWith(124.5);
   });
 });
+
+describe('conversationTurns', () => {
+  const { conversationTurns } = require('./VideoChatPanel.jsx');
+
+  test('pairs each question with the moments it was answered with', () => {
+    const turns = conversationTurns([
+      { sender: 'user', text: 'What is supervised learning?' },
+      { sender: 'assistant', text: 'a', citations: [{ timestamp_seconds: 212.5 }, { timestamp_seconds: 167 }] },
+      { sender: 'user', text: 'why?' },
+      { sender: 'assistant', text: 'error', citations: [] },
+      { sender: 'user', text: 'still waiting' },
+    ]);
+    expect(turns).toEqual([
+      { question: 'What is supervised learning?', cited_seconds: [212.5, 167] },
+      { question: 'why?', cited_seconds: [] },
+      { question: 'still waiting', cited_seconds: [] },
+    ]);
+  });
+
+  test('keeps only the last six turns', () => {
+    const messages = Array.from({ length: 9 }, (_, i) => ({ sender: 'user', text: `q${i}` }));
+    expect(conversationTurns(messages).map((t) => t.question)).toEqual(['q3', 'q4', 'q5', 'q6', 'q7', 'q8']);
+  });
+});
