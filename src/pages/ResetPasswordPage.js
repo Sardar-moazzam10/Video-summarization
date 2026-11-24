@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { resetPassword } from './authExtraApi.js';
+import EyeIcon from './EyeIcon.js';
 import './AuthPage.css';
 
 const ResetPasswordPage = () => {
@@ -10,6 +11,7 @@ const ResetPasswordPage = () => {
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -83,12 +85,20 @@ const ResetPasswordPage = () => {
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 placeholder="Enter new password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
               />
+              <button
+                type="button"
+                className="auth-eye-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+              >
+                <EyeIcon open={showPassword} />
+              </button>
             </div>
           </div>
 
@@ -97,12 +107,20 @@ const ResetPasswordPage = () => {
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 placeholder="Confirm new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
               />
+              <button
+                type="button"
+                className="auth-eye-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+              >
+                <EyeIcon open={showPassword} />
+              </button>
             </div>
           </div>
 

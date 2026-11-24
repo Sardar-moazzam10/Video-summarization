@@ -1,6 +1,7 @@
 // src/ProtectedRoute.js
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { clearSession } from './utils/session.js';
 
 function isTokenExpired(token) {
   if (!token) return true;
@@ -29,9 +30,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   const location = useLocation();
 
   if (!user || isTokenExpired(token)) {
-    localStorage.removeItem('user');
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
+    clearSession();
     return <Navigate to="/login" state={{ from: location.pathname, sessionExpired: true }} replace />;
   }
 

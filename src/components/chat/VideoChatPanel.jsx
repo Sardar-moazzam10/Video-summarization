@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
-
-const SafeAnimatePresence = AnimatePresence || (({ children }) => <>{children}</>);
+import { loadChatHistory, saveChatHistory } from '../../utils/chatHistory.js';
+import './chat.css';
 
 export default function VideoChatPanel({ mergeId, onSeek }) {
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => loadChatHistory(mergeId));
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
-  const [isExpanded, setIsExpanded] = useState(true);
-  const messagesEndRef = useRef(null);
+  const messagesRef = useRef(null);
+  const inputRef = useRef(null);
 
   // Fetch dynamic suggestions on mount
   useEffect(() => {
@@ -43,10 +42,22 @@ export default function VideoChatPanel({ mergeId, onSeek }) {
   }, [mergeId]);
 
   useEffect(() => {
-    if (messages.length > 0 && typeof messagesEndRef.current?.scrollIntoView === 'function') {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    saveChatHistory(mergeId, messages);
+  }, [mergeId, messages]);
+
+  // Scroll the thread itself (not the page) to the newest message.
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (el && messages.length > 0) el.scrollTop = el.scrollHeight;
   }, [messages, loading]);
+
+  // Grow the textarea with its content (up to 4 lines).
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(120, el.scrollHeight)}px`;
+  }, [input]);
 
   const handleSend = async (queryText) => {
     const textToSend = (queryText || input).trim();
@@ -107,376 +118,139 @@ export default function VideoChatPanel({ mergeId, onSeek }) {
     }
   };
 
+  const clearChat = () => setMessages([]);
+  const shownSuggestions = suggestions.slice(0, 4);
+  const suggestionButtons = (cls) => shownSuggestions.map((q, idx) => (
+    <button key={idx} type="button" className={cls} onClick={() => handleSend(q)} disabled={loading}>{q}</button>
+  ));
+
   return (
-    <motion.div
-      style={styles.card}
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.35 }}
-    >
-      {/* Header */}
-      <div style={styles.header} onClick={() => setIsExpanded(!isExpanded)}>
-        <div style={styles.headerTitleWrap}>
-          <span style={styles.headerIcon}>💬</span>
-          <div>
-            <h3 style={styles.title}>Ask VidFusion</h3>
-            <p style={styles.subtitle}>Chat with your merged video transcripts • Grounded in evidence with timestamp citations</p>
+    <section className="vc" aria-label="Ask the video">
+      <div className="vc-head">
+        <div className="vc-ttl">
+          <div className="vc-av" aria-hidden="true">✦</div>
+          <div style={{ minWidth: 0 }}>
+            <h3>Ask VidFusion</h3>
+            <small>Answers come only from the transcript · saved on this device</small>
           </div>
         </div>
-        <button
-          style={styles.toggleBtn}
-          type="button"
-          aria-label={isExpanded ? 'Collapse chat' : 'Expand chat'}
-        >
-          {isExpanded ? '▲' : '▼'}
-        </button>
+        {messages.length > 0 && <button type="button" className="vc-btn" onClick={clearChat}>Clear chat</button>}
       </div>
 
-      <SafeAnimatePresence>
-        {isExpanded && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.2 }}
-          >
-            {/* Suggestions */}
-            {suggestions.length > 0 && messages.length === 0 && (
-              <div style={styles.suggestionsWrap}>
-                <div style={styles.suggestionsLabel}>💡 Suggested questions:</div>
-                <div style={styles.suggestionsList}>
-                  {suggestions.slice(0, 3).map((s, idx) => (
-                    <button
-                      key={idx}
-                      style={styles.suggestionPill}
-                      onClick={() => handleSend(s)}
-                      disabled={loading}
-                    >
-                      {s}
-                    </button>
-                  ))}
+      <div className="vc-msgs" ref={messagesRef} role="log" aria-live="polite" aria-label="Conversation">
+        {messages.length === 0 && !loading ? (
+          <div className="vc-empty">
+            <div className="vc-orb" aria-hidden="true">💬</div>
+            <h4>Ask anything about this video</h4>
+            <p>Get an answer taken straight from the transcript, with the exact moment to jump to.</p>
+            {shownSuggestions.length > 0 && <div className="vc-chips">{suggestionButtons('vc-chip')}</div>}
+          </div>
+        ) : (
+          messages.map((m) => (
+            m.sender === 'user' ? (
+              <div key={m.id} className="vc-row me">
+                <div>
+                  <div className="vc-bub">{m.text}</div>
+                  <div className="vc-ts">{m.timestamp}</div>
                 </div>
               </div>
-            )}
-
-            {/* Chat Thread */}
-            <div style={styles.chatArea}>
-              {messages.length === 0 ? (
-                <div style={styles.emptyState}>
-                  <p>Ask any question about concepts, quotes, or formulas from this video.</p>
-                  <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', marginTop: '4px' }}>
-                    VidFusion will find the exact spoken evidence and provide clickable timestamp links.
-                  </p>
-                </div>
-              ) : (
-                messages.map((m) => (
-                  <div
-                    key={m.id}
-                    style={{
-                      ...styles.messageRow,
-                      justifyContent: m.sender === 'user' ? 'flex-end' : 'flex-start',
-                    }}
-                  >
-                    <div
-                      style={{
-                        ...styles.bubble,
-                        background: m.sender === 'user'
-                          ? 'linear-gradient(135deg, #2563eb, #1d4ed8)'
-                          : 'rgba(30, 41, 59, 0.85)',
-                        border: m.sender === 'user'
-                          ? '1px solid rgba(96, 165, 250, 0.4)'
-                          : '1px solid rgba(255, 255, 255, 0.08)',
-                        alignSelf: m.sender === 'user' ? 'flex-end' : 'flex-start',
-                      }}
-                    >
-                      <div style={styles.messageText}>{m.text}</div>
-
-                      {/* Citations */}
-                      {m.citations && m.citations.length > 0 && (
-                        <div style={styles.citationsContainer}>
-                          <div style={styles.citationsTitle}>📍 Video Citations:</div>
-                          <div style={styles.citationsList}>
-                            {m.citations.map((c, i) => (
-                              <div key={i} style={styles.citationBadge}>
+            ) : (
+              <div key={m.id} className="vc-row bot">
+                <div className="vc-ava" aria-hidden="true">✦</div>
+                <div>
+                  <div className="vc-bub">
+                    {m.found === false ? (
+                      <div className="vc-nf">
+                        <span className="vc-nfi" aria-hidden="true">🔎</span>
+                        <div>
+                          <p>{m.text}</p>
+                          <small>Try asking about something the speaker discusses.</small>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {m.confidence && m.found !== undefined && (
+                          <span className={`vc-conf ${m.confidence === 'high' ? 'high' : 'med'}`}>● {String(m.confidence).toUpperCase()} CONFIDENCE</span>
+                        )}
+                        <p className="vc-ans">{m.text}</p>
+                        {m.citations && m.citations.map((c, i) => (
+                          <div key={i} className="vc-src">
+                            <div className="vc-th" aria-hidden="true"><span>▶</span></div>
+                            <div className="vc-meta">
+                              <span className="vc-t">{c.video_title}</span>
+                              {c.snippet && <q>{c.snippet}</q>}
+                              <span className="vc-links">
                                 <button
                                   type="button"
-                                  style={styles.timestampBtn}
+                                  className="vc-jump"
                                   onClick={() => onSeek && onSeek(c.timestamp_seconds)}
                                   title={`Seek video to ${c.timestamp_label}`}
                                 >
                                   ▶ {c.timestamp_label}
                                 </button>
-                                <span style={styles.citationVideo}>{c.video_title}</span>
+                                <span className="vc-jl">Jump to this moment</span>
                                 {c.video_id && (
                                   <a
                                     href={`https://www.youtube.com/watch?v=${c.video_id}&t=${Math.floor(c.timestamp_seconds)}s`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    style={styles.ytLink}
+                                    className="vc-yt"
                                     title="Open on YouTube"
                                   >
                                     ↗
                                   </a>
                                 )}
-                              </div>
-                            ))}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      )}
-
-                      <div style={styles.timeBadge}>{m.timestamp}</div>
-                    </div>
+                        ))}
+                      </>
+                    )}
                   </div>
-                ))
-              )}
-
-              {loading && (
-                <div style={styles.loadingRow}>
-                  <div style={styles.loadingBubble}>
-                    <span style={styles.dotPulse}></span>
-                    <span>Scanning video evidence…</span>
-                  </div>
+                  <div className="vc-ts">{m.timestamp}</div>
                 </div>
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-
-            {/* Input Form */}
-            <div style={styles.inputArea}>
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Ask about this video (e.g. 'How is learning rate calculated?')..."
-                style={styles.textInput}
-                disabled={loading}
-              />
-              <button
-                type="button"
-                onClick={() => handleSend()}
-                disabled={!input.trim() || loading}
-                style={{
-                  ...styles.sendBtn,
-                  opacity: (!input.trim() || loading) ? 0.5 : 1,
-                  cursor: (!input.trim() || loading) ? 'not-allowed' : 'pointer',
-                }}
-              >
-                Send
-              </button>
-            </div>
-          </motion.div>
+              </div>
+            )
+          ))
         )}
-      </SafeAnimatePresence>
-    </motion.div>
+
+        {loading && (
+          <div className="vc-row bot">
+            <div className="vc-ava" aria-hidden="true">✦</div>
+            <div className="vc-bub"><span className="vc-dots" aria-hidden="true"><i /><i /><i /></span> <span className="vc-scan">Scanning video evidence…</span></div>
+          </div>
+        )}
+      </div>
+
+      <div className="vc-dock">
+        {messages.length > 0 && shownSuggestions.length > 0 && (
+          <div className="vc-quick" aria-label="Suggested questions">{suggestionButtons('vc-chip')}</div>
+        )}
+        <div className="vc-compose">
+          <div className="vc-field">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              maxLength={500}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Ask about this video…"
+              aria-label="Ask a question about this video"
+              disabled={loading}
+            />
+          </div>
+          <button
+            type="button"
+            className="vc-send"
+            onClick={() => handleSend()}
+            disabled={!input.trim() || loading}
+          >
+            <span aria-hidden="true">➤</span><span className="vc-sendtxt">Send</span>
+          </button>
+        </div>
+        <div className="vc-hint"><span className="vc-kbd">Enter to send · Shift+Enter for a new line</span><span>{input.length} / 500</span></div>
+      </div>
+    </section>
   );
 }
-
-const styles = {
-  card: {
-    background: 'rgba(17, 24, 39, 0.75)',
-    border: '1px solid rgba(255, 255, 255, 0.08)',
-    borderRadius: '16px',
-    padding: '24px',
-    marginBottom: '28px',
-    backdropFilter: 'blur(12px)',
-    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.25)',
-  },
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    cursor: 'pointer',
-    userSelect: 'none',
-  },
-  headerTitleWrap: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-  },
-  headerIcon: {
-    fontSize: '24px',
-  },
-  title: {
-    margin: 0,
-    fontSize: '20px',
-    fontWeight: 700,
-    color: '#ffffff',
-    letterSpacing: '-0.01em',
-  },
-  subtitle: {
-    margin: '4px 0 0 0',
-    fontSize: '13px',
-    color: '#94a3b8',
-  },
-  toggleBtn: {
-    background: 'transparent',
-    border: 'none',
-    color: '#64748b',
-    fontSize: '14px',
-    cursor: 'pointer',
-    padding: '4px 8px',
-  },
-  suggestionsWrap: {
-    marginTop: '16px',
-    paddingTop: '16px',
-    borderTop: '1px solid rgba(255, 255, 255, 0.06)',
-  },
-  suggestionsLabel: {
-    fontSize: '12px',
-    fontWeight: 600,
-    color: '#94a3b8',
-    marginBottom: '8px',
-  },
-  suggestionsList: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '8px',
-  },
-  suggestionPill: {
-    background: 'rgba(59, 130, 246, 0.1)',
-    border: '1px solid rgba(59, 130, 246, 0.25)',
-    borderRadius: '20px',
-    padding: '6px 14px',
-    color: '#93c5fd',
-    fontSize: '12px',
-    cursor: 'pointer',
-    textAlign: 'left',
-    transition: 'all 0.2s',
-  },
-  chatArea: {
-    marginTop: '16px',
-    maxHeight: '340px',
-    overflowY: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '12px',
-    paddingRight: '6px',
-  },
-  emptyState: {
-    padding: '24px',
-    textAlign: 'center',
-    color: '#64748b',
-    fontSize: '14px',
-    background: 'rgba(255, 255, 255, 0.02)',
-    borderRadius: '12px',
-    border: '1px dashed rgba(255, 255, 255, 0.08)',
-  },
-  messageRow: {
-    display: 'flex',
-    width: '100%',
-  },
-  bubble: {
-    maxWidth: '82%',
-    padding: '12px 16px',
-    borderRadius: '14px',
-    color: '#f8fafc',
-    fontSize: '14px',
-    lineHeight: 1.55,
-  },
-  messageText: {
-    wordBreak: 'break-word',
-  },
-  citationsContainer: {
-    marginTop: '10px',
-    paddingTop: '8px',
-    borderTop: '1px solid rgba(255, 255, 255, 0.1)',
-  },
-  citationsTitle: {
-    fontSize: '11px',
-    fontWeight: 600,
-    color: '#93c5fd',
-    marginBottom: '6px',
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
-  },
-  citationsList: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '8px',
-  },
-  citationBadge: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '6px',
-    background: 'rgba(30, 58, 138, 0.45)',
-    border: '1px solid rgba(96, 165, 250, 0.3)',
-    borderRadius: '6px',
-    padding: '3px 8px',
-    fontSize: '11px',
-  },
-  timestampBtn: {
-    background: '#2563eb',
-    color: '#ffffff',
-    border: 'none',
-    borderRadius: '4px',
-    padding: '2px 6px',
-    fontSize: '10px',
-    fontWeight: 700,
-    cursor: 'pointer',
-  },
-  citationVideo: {
-    color: '#cbd5e1',
-    fontWeight: 500,
-  },
-  ytLink: {
-    color: '#93c5fd',
-    textDecoration: 'none',
-    fontWeight: 700,
-    fontSize: '12px',
-  },
-  timeBadge: {
-    fontSize: '10px',
-    color: 'rgba(255, 255, 255, 0.4)',
-    textAlign: 'right',
-    marginTop: '4px',
-  },
-  loadingRow: {
-    display: 'flex',
-    justifyContent: 'flex-start',
-  },
-  loadingBubble: {
-    background: 'rgba(30, 41, 59, 0.85)',
-    border: '1px solid rgba(255, 255, 255, 0.08)',
-    padding: '10px 16px',
-    borderRadius: '12px',
-    color: '#94a3b8',
-    fontSize: '13px',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-  },
-  dotPulse: {
-    width: '6px',
-    height: '6px',
-    borderRadius: '50%',
-    background: '#38bdf8',
-  },
-  inputArea: {
-    display: 'flex',
-    gap: '10px',
-    marginTop: '16px',
-    paddingTop: '16px',
-    borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-  },
-  textInput: {
-    flex: 1,
-    background: 'rgba(15, 23, 42, 0.7)',
-    border: '1px solid rgba(255, 255, 255, 0.12)',
-    borderRadius: '10px',
-    padding: '12px 16px',
-    color: '#ffffff',
-    fontSize: '14px',
-    outline: 'none',
-  },
-  sendBtn: {
-    background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-    border: 'none',
-    borderRadius: '10px',
-    padding: '0 22px',
-    color: '#ffffff',
-    fontSize: '14px',
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-};

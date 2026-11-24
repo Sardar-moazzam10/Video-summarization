@@ -244,7 +244,8 @@ const DurationSelector = ({
                 {/* Selection Indicator */}
                 {isSelected && (
                   <motion.div
-                    className={`absolute top-2 right-2 w-6 h-6 rounded-full bg-gradient-to-r ${duration.color} flex items-center justify-center`}
+                    // Bottom corner: at the top it covered the "10 min" label.
+                    className={`absolute bottom-0 right-0 w-6 h-6 rounded-full bg-gradient-to-r ${duration.color} flex items-center justify-center`}
                     initial={{ scale: 0 }}
                     animate={{ scale: 1 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 30 }}

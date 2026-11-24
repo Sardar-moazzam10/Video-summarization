@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SettingsTabs from '../components/settings/SettingsTabs.jsx';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import './PanelStyles.css';
@@ -103,13 +104,14 @@ const AccountInfoPage = () => {
         </aside>
 
         {/* Main Content */}
-        <main className="panel-main">
+        <div className="panel-main">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3 }}
           >
-            <h1 className="panel-heading">Account Information</h1>
+            <SettingsTabs />
+            <h2 className="panel-heading">Account information</h2>
             <p className="panel-subheading">Update your personal details</p>
 
             <div className="panel-card">
@@ -169,6 +171,7 @@ const AccountInfoPage = () => {
               <p className="panel-danger-desc">Once you delete your account, there is no going back.</p>
 
               <select
+                aria-label="Reason for deleting account"
                 className="panel-select"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
@@ -204,7 +207,7 @@ const AccountInfoPage = () => {
               </AnimatePresence>
             </div>
           </motion.div>
-        </main>
+        </div>
       </div>
     </div>
   );

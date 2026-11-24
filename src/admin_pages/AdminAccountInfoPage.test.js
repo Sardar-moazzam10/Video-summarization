@@ -9,6 +9,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 jest.mock('react-router-dom', () => ({
   useNavigate: () => jest.fn(),
   useLocation: () => ({ pathname: '/admin-account-info' }),
+  // The Settings tab strip renders router links.
+  Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }));
 
 jest.mock('framer-motion', () => {

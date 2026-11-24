@@ -41,7 +41,7 @@ const VideoPlayerPage = () => {
           <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(71,139,224,0.3)" strokeWidth="1.5">
             <polygon points="5 3 19 12 5 21 5 3"/>
           </svg>
-          <p style={styles.emptyText}>No video selected</p>
+          <h1 style={styles.emptyText}>No video selected</h1>
           <button onClick={() => navigate('/')} style={styles.backBtn}>Go Home</button>
         </div>
       </div>
@@ -168,7 +168,7 @@ const styles = {
     zIndex: 1,
     maxWidth: '1000px',
     margin: '0 auto',
-    padding: '100px 20px 60px',
+    padding: 'var(--page-top, 100px) 20px 60px',
   },
   emptyWrap: {
     position: 'relative',
@@ -181,7 +181,7 @@ const styles = {
     gap: '12px',
   },
   emptyText: {
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: '15px',
   },
   backBtn: {
@@ -227,7 +227,7 @@ const styles = {
   },
   channelName: {
     fontSize: '13px',
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
   },
   sectionHeader: {
     display: 'flex',
@@ -294,7 +294,7 @@ const styles = {
   },
   cardChannel: {
     fontSize: '12px',
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(255,255,255,0.6)',
   },
 };
 

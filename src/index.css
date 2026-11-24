@@ -6,7 +6,7 @@
 @import './styles/design-tokens.css';
 
 /* Import Inter font */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+
 
 :root {
   /* Primary Colors */
@@ -123,4 +123,41 @@ a {
 
 a:hover {
   color: #58adff;
+}
+
+
+/* Touch targets: controls below ~32px are hard to hit on phones. Sizes are raised
+   only for touch / narrow screens so desktop layout is unchanged. */
+@media (pointer: coarse), (max-width: 640px) {
+  .auth-eye-btn,
+  .sb-clear {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .auth-forgot-link,
+  .auth-link,
+  .tap-target {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+  }
+
+  /* Small badge that must keep its look: grow the hit area, not the box. */
+  .tap-target-expand {
+    position: absolute;
+  }
+  .tap-target-expand::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+/* group-hover never fires without a hover-capable pointer, so hover-only controls
+   would be invisible on touch screens. */
+@media (hover: none) {
+  .tap-target-expand {
+    opacity: 1 !important;
+  }
 }

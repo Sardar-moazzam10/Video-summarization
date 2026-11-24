@@ -132,7 +132,7 @@ const AdminHistoryPage = () => {
           </nav>
         </aside>
 
-        <main className="admin-main">
+        <div className="admin-main">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -212,12 +212,12 @@ const AdminHistoryPage = () => {
                   borderTopColor: '#0EA5E9', borderRadius: '50%',
                   animation: 'spin 0.6s linear infinite', margin: '0 auto 12px',
                 }} />
-                <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '14px', margin: 0 }}>Loading history...</p>
+                <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '14px', margin: 0 }}>Loading history...</p>
                 <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
               </div>
             ) : filtered.length === 0 ? (
               <div className="admin-card" style={{ textAlign: 'center', padding: '40px' }}>
-                <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: '14px', margin: 0 }}>
+                <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '14px', margin: 0 }}>
                   {history.length === 0 ? 'No history yet.' : `No ${filter} history found.`}
                 </p>
               </div>
@@ -270,7 +270,7 @@ const AdminHistoryPage = () => {
                             }}>
                               {typeLabels[item.type]}
                             </span>
-                            <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.25)' }}>
+                            <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.6)' }}>
                               {timeAgo(item.timestamp)}
                             </span>
                           </div>
@@ -285,7 +285,7 @@ const AdminHistoryPage = () => {
                         <button
                           onClick={(e) => handleDeleteOne(item.timestamp, e)}
                           style={{
-                            background: 'none', border: 'none', color: 'rgba(255,255,255,0.2)',
+                            background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)',
                             cursor: 'pointer', padding: '6px', borderRadius: '6px',
                             transition: 'all 0.15s', flexShrink: 0,
                           }}
@@ -301,7 +301,7 @@ const AdminHistoryPage = () => {
               </div>
             )}
           </motion.div>
-        </main>
+        </div>
       </div>
     </div>
   );

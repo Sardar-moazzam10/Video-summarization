@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import './Navbar.css';
+import useDialogA11y from './utils/useDialogA11y.js';
+import { clearSession } from './utils/session.js';
 
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
@@ -21,6 +23,7 @@ const Navbar = () => {
   const [userRole, setUserRole] = useState('');
   const dropdownRef = useRef(null);
   const [scrolled, setScrolled] = useState(false);
+  const mobileMenuRef = useDialogA11y(showMobileMenu, () => setShowMobileMenu(false));
 
   const hiddenPages = ['/login', '/signup', '/forgot-password', '/verify-code', '/reset-password'];
 
@@ -55,16 +58,15 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Lock body scroll when mobile menu is open
   useEffect(() => {
-    document.body.style.overflow = showMobileMenu ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
-  }, [showMobileMenu]);
+    if (!showDropdown) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setShowDropdown(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showDropdown]);
 
   const handleLogout = () => {
-    localStorage.removeItem('user');
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
+    clearSession();
     setIsLoggedIn(false);
     setShowDropdown(false);
     setShowMobileMenu(false);
@@ -86,10 +88,10 @@ const Navbar = () => {
       <nav className={`nav-bar ${scrolled ? 'nav-scrolled' : ''}`}>
         <div className="nav-inner">
           {/* Logo */}
-          <div className="nav-logo" onClick={() => navigate('/')}>
+          <Link to="/" className="nav-logo" aria-label="VidFusion home">
             <img src={`${process.env.PUBLIC_URL}/video_summarizer_icon.png`} alt="VidFusion" className="nav-logo-img" />
             <span className="nav-logo-text">VidFusion</span>
-          </div>
+          </Link>
 
           {/* Desktop center links */}
           <div className="nav-links">
@@ -109,7 +111,7 @@ const Navbar = () => {
               </>
             ) : (
               <div className="nav-dropdown-wrap" ref={dropdownRef}>
-                <button className="nav-user-btn" onClick={() => setShowDropdown(!showDropdown)}>
+                <button className="nav-user-btn" onClick={() => setShowDropdown(!showDropdown)} aria-haspopup="menu" aria-expanded={showDropdown}>
                   <div className="nav-avatar">{userName.charAt(0).toUpperCase()}</div>
                   <span className="nav-username">{userName}</span>
                   <motion.svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -155,6 +157,7 @@ const Navbar = () => {
               className="nav-hamburger"
               onClick={() => setShowMobileMenu(!showMobileMenu)}
               aria-label="Toggle navigation"
+              aria-expanded={showMobileMenu}
             >
               <motion.span animate={{ rotate: showMobileMenu ? 45 : 0, y: showMobileMenu ? 7 : 0 }} />
               <motion.span animate={{ opacity: showMobileMenu ? 0 : 1, scaleX: showMobileMenu ? 0 : 1 }} />
@@ -177,6 +180,11 @@ const Navbar = () => {
             />
             <motion.div
               className="nav-mobile-menu"
+              ref={mobileMenuRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              tabIndex={-1}
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
@@ -187,7 +195,7 @@ const Navbar = () => {
                   <img src={`${process.env.PUBLIC_URL}/video_summarizer_icon.png`} alt="VidFusion" className="nav-logo-img" />
                   <span className="nav-logo-text">VidFusion</span>
                 </div>
-                <button className="nav-mobile-close" onClick={() => setShowMobileMenu(false)}>
+                <button className="nav-mobile-close" aria-label="Close menu" onClick={() => setShowMobileMenu(false)}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
               </div>
@@ -224,6 +232,14 @@ const Navbar = () => {
                     <button className="nav-mobile-auth-btn nav-mobile-auth-btn--ghost" onClick={handleManageAccount}>
                       Manage Account
                     </button>
+                    <button className="nav-mobile-auth-btn nav-mobile-auth-btn--ghost" onClick={() => { setShowMobileMenu(false); navigate(userRole === 'admin' ? '/admin-history' : '/history'); }}>
+                      History
+                    </button>
+                    {userRole === 'admin' && (
+                      <button className="nav-mobile-auth-btn nav-mobile-auth-btn--ghost" onClick={() => { setShowMobileMenu(false); navigate('/admin-stats'); }}>
+                        Platform Stats
+                      </button>
+                    )}
                     <button className="nav-mobile-auth-btn nav-mobile-auth-btn--danger" onClick={handleLogout}>
                       Log out
                     </button>

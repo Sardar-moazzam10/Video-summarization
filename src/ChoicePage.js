@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import './ChoicePage.css';
+import { MAX_SOURCE_VIDEOS } from './utils/sourceSelection.js';
 
 const TYPING_PHRASES = [
   'Into 60 Seconds of Insight',
@@ -76,7 +77,7 @@ const FEATURES = [
     iconBg: 'rgba(16,185,129,0.12)',
     tag: 'Curated Feed',
     title: 'Suggested Videos',
-    desc: 'Discover trending videos curated by AI across 15+ topics. From tech to spirituality — explore what matters.',
+    desc: 'Discover trending videos curated by AI across popular topics. From tech to spirituality — explore what matters.',
     path: '/suggested-podcasts',
     cta: 'Discover Now',
     icon: (
@@ -114,7 +115,7 @@ const FEATURES = [
     iconBg: 'rgba(245,158,11,0.12)',
     tag: 'Multilingual',
     title: 'Transcript Viewer',
-    desc: 'Extract full searchable transcripts from any YouTube video with smart paragraph breaks in 50+ languages.',
+    desc: 'Extract full searchable transcripts from any YouTube video with smart paragraph breaks in the original spoken language.',
     path: '/transcript-viewer',
     cta: 'Extract Text',
     icon: (
@@ -165,13 +166,24 @@ const STEPS = [
 ];
 
 const STAT_ITEMS = [
-  { value: '100%', label: 'Free Stack',  icon: '⚡' },
-  { value: '100%', label: 'Real Audio',  icon: '🎙' },
-  { value: '15+',  label: 'Topics',      icon: '📚' },
-  { value: '7',    label: 'AI Stages',   icon: '🤖' },
+  { value: `1–${MAX_SOURCE_VIDEOS}`, label: 'Videos per summary', icon: '🎬' },
+  { value: '5–30m', label: 'Summary length',    icon: '⏱' },
+  { value: 'Real',  label: 'Speaker audio',     icon: '🎙' },
+  { value: 'Cited', label: 'From the transcript', icon: '📑' },
 ];
 
-const TECH_STACK = ['Whisper Recovery', 'BGE Semantics', 'FAISS Search', 'TF-IDF Analysis', 'AI Summary'];
+const OUTCOMES = [
+  'Transcripts recovered when captions are missing',
+  'Related topics grouped across videos',
+  'Summaries grounded in what was said',
+  'Chapters, key points and reels',
+];
+
+const INPUT_MINUTES = 120;
+const SUMMARY_DURATIONS = [5, 10, 15, 20, 30];
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const fadeUp = {
   hidden: { opacity: 0, y: 28 },
@@ -192,6 +204,7 @@ const ChoicePage = () => {
 
   useEffect(() => {
     const phrase = TYPING_PHRASES[phraseIndex];
+    if (prefersReducedMotion()) { setDisplayText(TYPING_PHRASES[0]); return undefined; }
     let t;
     if (!isDeleting) {
       if (displayText.length < phrase.length) {
@@ -209,8 +222,6 @@ const ChoicePage = () => {
     return () => clearTimeout(t);
   }, [displayText, phraseIndex, isDeleting]);
 
-  const INPUT_MINUTES = 120;
-  const SUMMARY_DURATIONS = [5, 10, 15, 20, 30];
   const [compressionDone, setCompressionDone] = useState(false);
   const [durationIndex, setDurationIndex] = useState(0);
 
@@ -249,7 +260,7 @@ const ChoicePage = () => {
             AI-Powered Video Intelligence
           </motion.div>
 
-          <motion.h1 variants={fadeUp} className="cp-h1">
+          <motion.h1 variants={fadeUp} className="cp-h1" aria-label={`Transform Hours of Video ${TYPING_PHRASES[0]}`}>
             Transform Hours of Video
             <span className="cp-h1-gradient">
               <span className="cp-gradient-text">{displayText}</span>
@@ -260,7 +271,7 @@ const ChoicePage = () => {
           <motion.p variants={fadeUp} className="cp-hero-desc">
             Search YouTube videos, merge multiple sources with AI fusion,
             and get concise summaries in the speakers' own voices.
-            Multilingual transcript recovery, semantic analysis, and AI summaries in one free workflow.
+            Multilingual transcript recovery, semantic analysis, and AI summaries in one workflow.
           </motion.p>
 
           <motion.div variants={fadeUp} className="cp-hero-actions">
@@ -296,7 +307,7 @@ const ChoicePage = () => {
           <div className="cp-visual-card">
             <div className="cp-card-bar">
               <div className="cp-card-dots"><span /><span /><span /></div>
-              <span className="cp-card-bar-title">VidFusion</span>
+              <span className="cp-card-bar-title">Example</span>
             </div>
 
             <div className="cp-card-body">
@@ -377,9 +388,9 @@ const ChoicePage = () => {
 
       {/* ── TRUST BAR ── */}
       <motion.section className="cp-trust" initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }}>
-        <p className="cp-trust-label">Powered by leading AI models</p>
+        <p className="cp-trust-label">What every summary includes</p>
         <div className="cp-trust-logos">
-          {TECH_STACK.map((t, i) => (
+          {OUTCOMES.map((t, i) => (
             <div key={i} className="cp-trust-logo">
               <span className="cp-trust-dot" />
               {t}
@@ -462,17 +473,17 @@ const ChoicePage = () => {
         <motion.div className="cp-cta-inner"
           initial={{ opacity: 0, y: 32 }} whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
-          <div className="cp-cta-badge">Get Started — It's 100% Free</div>
+          <div className="cp-cta-badge">Ready when you are</div>
           <h2 className="cp-cta-h2">
             Ready to Transform Your
             <br />
             <span className="cp-gradient-text">Video Experience?</span>
           </h2>
-          <p className="cp-cta-desc">Start summarizing YouTube videos with AI — no credit card, no limits.</p>
+          <p className="cp-cta-desc">Start summarizing YouTube videos with AI.</p>
           <div className="cp-cta-actions">
             <button className="cp-btn-primary" onClick={() => navigate('/search-by-title')}>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              Get Started Free
+              Get Started
               <span className="cp-btn-shimmer" />
             </button>
             <button className="cp-btn-ghost" onClick={() => navigate('/about')}>

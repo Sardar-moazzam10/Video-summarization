@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const SearchBar = ({ onSearch, placeholder = 'Search for videos...' }) => {
-  const [query, setQuery] = useState('');
+const SearchBar = ({ onSearch, placeholder = 'Search for videos...', initialQuery = '' }) => {
+  const [query, setQuery] = useState(initialQuery);
   const [focused, setFocused] = useState(false);
   const inputRef = useRef(null);
 
@@ -91,7 +91,7 @@ const SearchBar = ({ onSearch, placeholder = 'Search for videos...' }) => {
           box-shadow: 0 0 0 3px rgba(71,139,224,0.1);
         }
         .sb-icon-search {
-          color: rgba(255,255,255,0.3);
+          color: rgba(255,255,255,0.6);
           flex-shrink: 0;
         }
         .sb-wrap--focused .sb-icon-search {
@@ -101,6 +101,7 @@ const SearchBar = ({ onSearch, placeholder = 'Search for videos...' }) => {
           flex: 1;
           background: none;
           border: none;
+          min-height: 40px;
           outline: none;
           color: #fff;
           font-size: 14.5px;
@@ -108,7 +109,7 @@ const SearchBar = ({ onSearch, placeholder = 'Search for videos...' }) => {
           min-width: 0;
         }
         .sb-input::placeholder {
-          color: rgba(255,255,255,0.25);
+          color: rgba(255,255,255,0.6);
         }
         .sb-clear {
           display: flex;
@@ -119,7 +120,7 @@ const SearchBar = ({ onSearch, placeholder = 'Search for videos...' }) => {
           border-radius: 50%;
           background: rgba(255,255,255,0.08);
           border: none;
-          color: rgba(255,255,255,0.5);
+          color: rgba(255,255,255,0.6);
           cursor: pointer;
           flex-shrink: 0;
           transition: background 0.15s, color 0.15s;

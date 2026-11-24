@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
+import useDialogA11y from '../../utils/useDialogA11y.js';
 
 export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_URL }) {
   const [copied, setCopied] = useState(false);
+  const open = Boolean(isOpen && reelData);
+  const panelRef = useDialogA11y(open, onClose);
 
   if (!isOpen || !reelData) return null;
 
@@ -26,25 +30,29 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
     setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
+  // Portal to <body>: inside the page's stacking context the fixed navbar was
+  // drawn over the top of this modal. The overlay scrolls and the panel uses
+  // margin:auto so a short window never clips the header or the buttons.
+  return createPortal(
     <div
       style={{
         position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
+        inset: 0,
         zIndex: 9999,
         background: 'rgba(0, 0, 0, 0.85)',
         backdropFilter: 'blur(8px)',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
+        overflowY: 'auto',
+        padding: 'clamp(10px, 3vw, 20px)',
       }}
       onClick={onClose}
     >
       <motion.div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Reel preview"
+        tabIndex={-1}
         initial={{ opacity: 0, scale: 0.9, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9 }}
@@ -52,9 +60,10 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
           background: '#0f172a',
           border: '1px solid rgba(255, 255, 255, 0.12)',
           borderRadius: '24px',
-          padding: '24px',
+          padding: 'clamp(14px, 4vw, 24px)',
           maxWidth: '460px',
           width: '100%',
+          margin: 'auto',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
           display: 'flex',
           flexDirection: 'column',
@@ -74,6 +83,7 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
           </div>
           <button
             onClick={onClose}
+            aria-label="Close preview"
             style={{
               background: 'rgba(255, 255, 255, 0.08)',
               border: 'none',
@@ -115,8 +125,11 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
         {/* Smartphone Frame (9:16 Mockup) */}
         <div
           style={{
-            width: '240px',
-            height: '426px',
+            // 9:16 frame that shrinks with the window: capped by width and by the
+            // height left after the header, pill and buttons (~330px).
+            width: 'clamp(130px, min(240px, 60vw, calc((100vh - 330px) * 0.5625)), 240px)',
+            aspectRatio: '9 / 16',
+            flexShrink: 0,
             background: '#000',
             borderRadius: '32px',
             border: '4px solid #334155',
@@ -202,7 +215,8 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
           </button>
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

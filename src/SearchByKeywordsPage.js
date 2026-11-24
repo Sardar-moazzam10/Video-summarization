@@ -2,12 +2,15 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { fetchVideos } from './youtubeApi.js';
+import './keyword-search.css';
 import { fetchTranscript, searchKeywordInTranscript } from './youtubeTranscript.mjs';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
 import './VideoCard.css';
 import RightsBadge from './components/rights/RightsBadge.jsx';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
+import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
+import { useToast } from './context/ToastContext.jsx';
 
 // Concrete, spoken-aloud phrases — the kind of thing that shows up in a
 // transcript but almost never in a video title.
@@ -57,7 +60,7 @@ const SearchByKeywordsPage = () => {
   const [selectedVideos, setSelectedVideos] = useState(() => {
     try {
       const saved = sessionStorage.getItem('keywordSelectedVideos');
-      return saved ? JSON.parse(saved) : [];
+      return saved ? capSources(JSON.parse(saved)) : [];
     } catch {
       return [];
     }
@@ -76,6 +79,7 @@ const SearchByKeywordsPage = () => {
   const [lastSearchedTerm, setLastSearchedTerm] = useState('');
   const [searchStats, setSearchStats] = useState({ scanned: 0, searchable: 0, skipped: 0, matched: 0 });
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const { query: urlQuery } = useParams();
   const location = useLocation();
   // When navigated from history (state.fromHistory=true), just pre-fill — don't auto-scan
@@ -266,9 +270,9 @@ const SearchByKeywordsPage = () => {
   const handleSearch = () => runSearch(keyword);
 
   const toggleSelect = (videoId) => {
-    setSelectedVideos((prev) =>
-      prev.includes(videoId) ? prev.filter((id) => id !== videoId) : [...prev, videoId]
-    );
+    const { selection, blocked } = toggleSource(selectedVideos, videoId);
+    if (blocked) showToast(SOURCE_LIMIT_MESSAGE, 'info');
+    else setSelectedVideos(selection);
   };
 
   const toggleSummary = async (index) => {
@@ -372,155 +376,65 @@ const SearchByKeywordsPage = () => {
       <div style={styles.bgGlow} />
 
       <div style={styles.container}>
-        {/* Hero — explains the page before the user types anything */}
+        {/* Hero: the search box comes first; how it works is one line beneath it. */}
         <motion.header
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
-          className="mb-6 text-center"
+          className="vf-kw-hero"
         >
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand-500/20 bg-brand-500/10 px-3.5 py-1.5">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#478BE0" strokeWidth="2.5">
+          <span className="vf-kw-pill"><b />Transcript keyword search</span>
+          <h1>Search inside videos</h1>
+          <p className="vf-kw-sub">
+            Find the exact moments a keyword is spoken, then summarize just those parts.
+          </p>
+
+          <div className="vf-kw-search">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
-            <span className="text-[11px] font-bold uppercase tracking-[0.09em] text-brand-400">
-              Transcript Search
-            </span>
-          </div>
-
-          <h1 className="mb-3 text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
-            Deep Search & Pinpoint
-          </h1>
-
-          <p className="mx-auto max-w-xl text-[15px] leading-relaxed text-white/45">
-            We search YouTube for your topic, then instantly scan the transcripts of the{' '}
-            <strong className="font-semibold text-white/75">top results</strong> to find the 
-            exact moments those words are spoken.
-          </p>
-        </motion.header>
-
-        {/* Onboarding: what to search, and when to use this page instead of title
-            search. Hidden once results exist — it has done its job by then. */}
-        {results.length === 0 && !loading && !hasSearched && (
-          <motion.section
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.08 }}
-            className="mb-6 grid gap-3 md:grid-cols-2"
-          >
-            {/* What to search for */}
-            <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5">
-              <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-white">
-                <span className="text-base">🔍</span> What to search for
-              </h2>
-              <p className="text-[13.5px] leading-relaxed text-white/45">
-                Specific technical terms, concepts, or topics — the kind of phrase a creator
-                actually says out loud mid-episode.
-              </p>
-
-              <p className="mb-2 mt-4 text-[10.5px] font-bold uppercase tracking-[0.08em] text-white/25">
-                Tap to try one
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {EXAMPLE_KEYWORDS.map((kw) => (
-                  <button
-                    key={kw}
-                    onClick={() => { setKeyword(kw); runSearch(kw); }}
-                    className="rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-[12.5px] font-medium text-white/50 transition-all duration-200 hover:border-accent-400/25 hover:bg-accent-400/10 hover:text-accent-400"
-                  >
-                    {kw}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Rule of thumb */}
-            <div className="rounded-2xl border border-accent-500/15 bg-gradient-to-b from-accent-500/[0.07] to-accent-500/[0.02] p-5">
-              <h2 className="mb-4 flex items-center gap-2.5 text-sm font-bold text-white">
-                <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-base">
-                  💡
-                </span>
-                Rule of thumb
-              </h2>
-
-              <div className="space-y-4">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 inline-flex flex-shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wide text-white/50">
-                    <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-                    Title
-                  </span>
-                  <p className="text-[13px] leading-relaxed text-white/50">
-                    Finding a specific show or person — e.g.{' '}
-                    <span className="font-medium text-white/70">"Lex Fridman"</span>.
-                  </p>
-                </div>
-
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 inline-flex flex-shrink-0 items-center gap-1.5 rounded-full border border-accent-500/25 bg-accent-500/10 px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wide text-accent-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent-400" />
-                    Keyword
-                  </span>
-                  <p className="text-[13px] leading-relaxed text-white/50">
-                    Finding a specific topic discussed{' '}
-                    <span className="font-medium text-white/70">deep inside any video</span>,
-                    whoever made it.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => navigate('/search-by-title')}
-                className="group mt-5 inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent-400 transition-colors hover:text-accent-300"
-              >
-                Switch to title search
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  className="transition-transform duration-200 group-hover:translate-x-0.5"
-                >
-                  <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
+            <input
+              type="text"
+              aria-label="Keyword to find in transcripts"
+              placeholder="Try searching 'Support Vector Machine'..."
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+            />
+            {keyword && !loading && (
+              <button type="button" className="vf-kw-x" aria-label="Clear keyword" onClick={() => setKeyword('')}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
               </button>
-            </div>
-          </motion.section>
-        )}
-
-        {/* Search bar */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          style={styles.searchCard}
-        >
-          <div style={styles.inputRow}>
-            <div style={styles.inputWrap}>
-              <svg style={styles.inputIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-              <input
-                type="text"
-                placeholder="Try searching 'Support Vector Machine'..."
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                style={styles.input}
-              />
-            </div>
-            <button onClick={handleSearch} style={styles.searchBtn} disabled={loading}>
+            )}
+            <button type="button" className="vf-kw-go" onClick={handleSearch} disabled={loading}>
               {loading ? <span style={styles.spinner} /> : 'Search'}
             </button>
           </div>
 
-          {/* Example chips now live in the onboarding card above, so they sit
-              next to the explanation of what makes a good keyword. */}
-          <p className="mb-0 mt-3 text-[12.5px] text-white/25">
-            Press Enter to search — scanning transcripts takes a moment.
-          </p>
-        </motion.div>
+          <div className="vf-kw-info">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" />
+            </svg>
+            <span>
+              Scans the subtitles of the top 10 YouTube results for your <b>keyword</b>. Looking for a
+              show or a person? Use title search.
+            </span>
+            <button type="button" onClick={() => navigate('/search-by-title')}>Search by title →</button>
+          </div>
+
+          {results.length === 0 && !loading && !hasSearched && (
+            <div className="vf-kw-ex">
+              <span>Try one</span>
+              {EXAMPLE_KEYWORDS.map((kw) => (
+                <button key={kw} type="button" onClick={() => { setKeyword(kw); runSearch(kw); }}>
+                  {kw}
+                </button>
+              ))}
+            </div>
+          )}
+        </motion.header>
 
         {/* Error Banner */}
         {errorMsg && (
@@ -548,7 +462,7 @@ const SearchByKeywordsPage = () => {
               style={{
                 background: 'none',
                 border: 'none',
-                color: 'rgba(255, 255, 255, 0.5)',
+                color: 'rgba(255, 255, 255, 0.6)',
                 cursor: 'pointer',
                 fontSize: '14px',
                 padding: '4px',
@@ -804,7 +718,7 @@ const SearchByKeywordsPage = () => {
               <br />
               The exact words for <strong style={{ color: '#93c5fd' }}>"{lastSearchedTerm}"</strong> were not spoken in those videos.
             </p>
-            <p style={{ color: 'rgba(255, 255, 255, 0.35)', fontSize: '13px', margin: 0 }}>
+            <p style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: '13px', margin: 0 }}>
               Tip: Try searching for individual concepts (e.g. <em>linear regression</em> or <em>logistic regression</em>) or check if the videos have captions enabled.
             </p>
           </motion.div>
@@ -818,7 +732,7 @@ const SearchByKeywordsPage = () => {
             transition={{ delay: 0.3 }}
             style={styles.emptyState}
           >
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(71,139,224,0.25)" strokeWidth="1.5">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(71,139,224,0.25)" strokeWidth="1.5" style={{ margin: '0 auto' }} aria-hidden="true">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
             <p style={styles.emptyText}>Search for a keyword to find matching video transcripts</p>
@@ -909,7 +823,7 @@ const SearchByKeywordsPage = () => {
           background: rgba(255,255,255,0.04);
           border: 1px solid rgba(255,255,255,0.08);
           border-radius: 10px;
-          color: rgba(255,255,255,0.55);
+          color: rgba(255,255,255,0.6);
           font-size: 12px;
           font-weight: 500;
           cursor: pointer;
@@ -983,7 +897,7 @@ const styles = {
     zIndex: 1,
     maxWidth: '900px',
     margin: '0 auto',
-    padding: '100px 20px 60px',
+    padding: 'var(--page-top, 100px) 20px 60px',
   },
   header: {
     textAlign: 'center',
@@ -1009,7 +923,7 @@ const styles = {
   },
   subtitle: {
     fontSize: '15px',
-    color: 'rgba(255,255,255,0.45)',
+    color: 'rgba(255,255,255,0.6)',
     margin: 0,
   },
   searchCard: {
@@ -1035,7 +949,7 @@ const styles = {
   inputIcon: {
     position: 'absolute',
     left: '14px',
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(255,255,255,0.6)',
     pointerEvents: 'none',
   },
   input: {
@@ -1092,7 +1006,7 @@ const styles = {
     borderRadius: '50%',
   },
   loadingText: {
-    color: 'rgba(255,255,255,0.45)',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: '14px',
   },
   bottomBar: {
@@ -1137,7 +1051,7 @@ const styles = {
     padding: '60px 20px',
   },
   emptyText: {
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: '14px',
     marginTop: '16px',
   },

@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { fetchTranscript } from './api.js';
+import { fetchVideos } from './youtubeApi.js';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
+
+const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
+const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
 
 const TranscriptViewer = () => {
   const { videoId: urlVideoId } = useParams();
@@ -11,6 +15,68 @@ const TranscriptViewer = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+
+  const [mode, setMode] = useState('link');
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [watching, setWatching] = useState(null);
+  const [linkCopied, setLinkCopied] = useState('');
+  const closeRef = useRef(null);
+  const returnFocus = useRef(null);
+
+  useEffect(() => {
+    if (!watching) return undefined;
+    closeRef.current?.focus();
+    const onKey = (e) => { if (e.key === 'Escape') closeWatch(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [watching]);
+
+  const openWatch = (v, trigger) => {
+    returnFocus.current = trigger;
+    setWatching(v);
+  };
+  const closeWatch = () => {
+    setWatching(null);
+    returnFocus.current?.focus?.();
+  };
+
+  const runSearch = async () => {
+    const q = query.trim();
+    if (!q) return;
+    setSearching(true);
+    setSearchError('');
+    setResults(null);
+    try {
+      const items = await fetchVideos(q);
+      setResults(items.filter((v) => idOf(v)));
+    } catch (err) {
+      console.error('Transcript search error:', err);
+      setSearchError(err.message || 'Search failed. Please try again.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const copyLink = async (id) => {
+    try {
+      await navigator.clipboard.writeText(watchUrl(id));
+      setLinkCopied(id);
+      setTimeout(() => setLinkCopied(''), 2000);
+    } catch (err) {
+      console.error('Copy link failed:', err);
+      setSearchError('Could not copy the link. Copy it from the video page instead.');
+    }
+  };
+
+  const getTranscriptFor = (id) => {
+    setWatching(null);
+    setMode('link');
+    setVideoId(id);
+    doFetch(id);
+  };
 
   useEffect(() => {
     if (urlVideoId) {
@@ -121,7 +187,99 @@ const TranscriptViewer = () => {
           <p style={styles.subtitle}>Extract and download YouTube video transcripts instantly</p>
         </motion.div>
 
+        {/* Mode tabs */}
+        <div role="tablist" aria-label="How to find a video" style={styles.tabs}>
+          {[['link', 'Paste link or ID'], ['search', 'Search videos']].map(([key, label]) => (
+            <button
+              key={key}
+              role="tab"
+              type="button"
+              aria-selected={mode === key}
+              onClick={() => { setMode(key); setError(''); }}
+              style={{ ...styles.tab, ...(mode === key ? styles.tabOn : null) }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Search mode */}
+        {mode === 'search' && (
+          <>
+            <div style={styles.searchCard}>
+              <div style={styles.inputRow}>
+                <div style={styles.inputWrap}>
+                  <svg style={styles.inputIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" />
+                  </svg>
+                  <input
+                    type="text"
+                    aria-label="Search YouTube"
+                    placeholder="Search YouTube by title or topic"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && runSearch()}
+                    style={styles.input}
+                  />
+                </div>
+                <button onClick={runSearch} style={styles.fetchBtn} disabled={searching}>
+                  {searching ? <span style={styles.spinner} /> : 'Search'}
+                </button>
+              </div>
+            </div>
+
+            {searchError && <div role="alert" style={styles.errorCard}>{searchError}</div>}
+
+            {results && results.length === 0 && (
+              <p style={styles.emptyText}>No videos found. Try different words.</p>
+            )}
+
+            {results && results.length > 0 && (
+              <div style={styles.resultCard}>
+                <div style={styles.actionBar}>
+                  <span style={styles.entryCount}>{results.length} videos found</span>
+                </div>
+                {results.map((v) => {
+                  const id = idOf(v);
+                  const title = v.snippet?.title || id;
+                  const thumb = v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.default?.url;
+                  return (
+                    <div key={id} style={styles.resRow}>
+                      <button
+                        type="button"
+                        aria-label={`Watch ${title}`}
+                        onClick={(e) => openWatch(v, e.currentTarget)}
+                        style={styles.thumbBtn}
+                      >
+                        {thumb && <img src={thumb} alt="" style={styles.thumbImg} />}
+                      </button>
+                      <div style={styles.resMid}>
+                        <b style={styles.resTitle}>{title}</b>
+                        <span style={styles.resChannel}>{v.snippet?.channelTitle}</span>
+                      </div>
+                      <div style={styles.resActs}>
+                        <button type="button" style={styles.actionBtn} onClick={(e) => openWatch(v, e.currentTarget)}>Watch</button>
+                        <button type="button" style={styles.actionBtn} onClick={() => copyLink(id)}>
+                          {linkCopied === id ? 'Copied!' : 'Copy link'}
+                        </button>
+                        <button type="button" style={{ ...styles.actionBtn, ...styles.actionPrimary }} onClick={() => getTranscriptFor(id)}>
+                          Get transcript
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {!results && !searching && !searchError && (
+              <p style={styles.emptyText}>Search for a video, then watch it, copy its link or get its transcript</p>
+            )}
+          </>
+        )}
+
         {/* Search card */}
+        {mode === 'link' && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -158,9 +316,10 @@ const TranscriptViewer = () => {
             </button>
           </div>
         </motion.div>
+        )}
 
         {/* Loading */}
-        {loading && (
+        {mode === 'link' && loading && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -181,7 +340,7 @@ const TranscriptViewer = () => {
         )}
 
         {/* Error */}
-        {error && (
+        {mode === 'link' && error && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -195,7 +354,7 @@ const TranscriptViewer = () => {
         )}
 
         {/* Transcript results */}
-        {transcript.length > 0 && (
+        {mode === 'link' && transcript.length > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -242,7 +401,7 @@ const TranscriptViewer = () => {
         )}
 
         {/* Empty state */}
-        {!loading && transcript.length === 0 && !error && (
+        {mode === 'link' && !loading && transcript.length === 0 && !error && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -260,6 +419,32 @@ const TranscriptViewer = () => {
           </motion.div>
         )}
       </div>
+
+      {watching && (
+        <div style={styles.backdrop} onMouseDown={(e) => { if (e.target === e.currentTarget) closeWatch(); }}>
+          <div role="dialog" aria-modal="true" aria-label={watching.snippet?.title || 'Video'} style={styles.modal}>
+            <div style={styles.modalHead}>
+              <h3 style={styles.modalTitle}>{watching.snippet?.title}</h3>
+              <button ref={closeRef} type="button" aria-label="Close" onClick={closeWatch} style={styles.closeBtn}>×</button>
+            </div>
+            <div style={styles.frameWrap}>
+              <iframe
+                title={watching.snippet?.title || 'Video'}
+                src={`https://www.youtube.com/embed/${idOf(watching)}`}
+                allow="accelerometer; encrypted-media; picture-in-picture"
+                allowFullScreen
+                style={styles.frame}
+              />
+            </div>
+            <div style={styles.linkRow}>
+              <span style={styles.linkText}>{watchUrl(idOf(watching))}</span>
+              <button type="button" style={styles.actionBtn} onClick={() => copyLink(idOf(watching))}>
+                {linkCopied === idOf(watching) ? 'Copied!' : 'Copy link'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -295,7 +480,7 @@ const styles = {
     zIndex: 1,
     maxWidth: '900px',
     margin: '0 auto',
-    padding: '100px 20px 60px',
+    padding: 'var(--page-top, 100px) 20px 60px',
   },
   header: {
     textAlign: 'center',
@@ -321,7 +506,7 @@ const styles = {
   },
   subtitle: {
     fontSize: '15px',
-    color: 'rgba(255,255,255,0.45)',
+    color: 'rgba(255,255,255,0.6)',
     margin: 0,
   },
   searchCard: {
@@ -347,7 +532,7 @@ const styles = {
   inputIcon: {
     position: 'absolute',
     left: '14px',
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(255,255,255,0.6)',
     pointerEvents: 'none',
   },
   input: {
@@ -407,7 +592,7 @@ const styles = {
     background: '#478BE0',
   },
   loadingText: {
-    color: 'rgba(255,255,255,0.45)',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: '14px',
   },
   errorCard: {
@@ -439,7 +624,7 @@ const styles = {
   },
   entryCount: {
     fontSize: '13px',
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
     fontWeight: 500,
   },
   actionBtns: {
@@ -488,12 +673,104 @@ const styles = {
     color: 'rgba(255,255,255,0.75)',
     lineHeight: 1.6,
   },
+  tabs: {
+    display: 'inline-flex',
+    gap: '4px',
+    padding: '4px',
+    marginBottom: '14px',
+    background: 'rgba(255,255,255,0.04)',
+    border: '1px solid rgba(255,255,255,0.07)',
+    borderRadius: '12px',
+  },
+  tab: {
+    padding: '9px 16px',
+    background: 'none',
+    border: 0,
+    borderRadius: '9px',
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: '13.5px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+  },
+  tabOn: { background: 'rgba(71,139,224,0.2)', color: '#fff' },
+  resRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '14px',
+    padding: '12px 20px',
+    borderBottom: '1px solid rgba(255,255,255,0.05)',
+    flexWrap: 'wrap',
+  },
+  thumbBtn: {
+    width: '120px',
+    aspectRatio: '16 / 9',
+    flex: 'none',
+    padding: 0,
+    border: 0,
+    borderRadius: '10px',
+    overflow: 'hidden',
+    background: '#0f1522',
+    cursor: 'pointer',
+  },
+  thumbImg: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
+  resMid: { flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', gap: '4px' },
+  resTitle: { fontSize: '14px', color: '#fff', lineHeight: 1.4 },
+  resChannel: { fontSize: '12.5px', color: 'rgba(255,255,255,0.6)' },
+  resActs: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
+  actionPrimary: { background: 'linear-gradient(135deg, #478BE0, #2F61A0)', borderColor: 'transparent', color: '#fff' },
+  backdrop: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 1000,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '16px',
+    background: 'rgba(0,2,18,0.8)',
+    backdropFilter: 'blur(6px)',
+  },
+  modal: {
+    width: 'min(860px, 100%)',
+    maxHeight: '100%',
+    overflowY: 'auto',
+    background: '#0f1522',
+    border: '1px solid rgba(255,255,255,0.13)',
+    borderRadius: '20px',
+    padding: '16px',
+  },
+  modalHead: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' },
+  modalTitle: { flex: 1, minWidth: 0, margin: 0, fontSize: '16px', color: '#fff', lineHeight: 1.3 },
+  closeBtn: {
+    width: '36px',
+    height: '36px',
+    flex: 'none',
+    border: 0,
+    borderRadius: '10px',
+    background: 'rgba(255,255,255,0.07)',
+    color: '#fff',
+    fontSize: '22px',
+    lineHeight: 1,
+    cursor: 'pointer',
+  },
+  frameWrap: { position: 'relative', width: '100%', aspectRatio: '16 / 9', borderRadius: '14px', overflow: 'hidden', background: '#000' },
+  frame: { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 },
+  linkRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    marginTop: '12px',
+    padding: '5px 5px 5px 14px',
+    background: 'rgba(255,255,255,0.05)',
+    borderRadius: '12px',
+  },
+  linkText: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px', color: 'rgba(255,255,255,0.7)' },
   emptyState: {
     textAlign: 'center',
     padding: '60px 20px',
   },
   emptyText: {
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: '14px',
     marginTop: '16px',
   },

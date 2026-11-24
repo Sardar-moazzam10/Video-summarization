@@ -4,11 +4,7 @@ import { motion } from 'framer-motion';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
 import { getStepStatus, monotonicPercent, nextVisitedStages } from './utils/progressState.js';
-import QualityPanel from './QualityPanel.js';
-import RightsPanel from './components/rights/RightsPanel.jsx';
-import VideoChatPanel from './components/chat/VideoChatPanel.jsx';
-import ReelStudioCard from './components/reel/ReelStudioCard.jsx';
-import { formatCompressionMetric, formatTopicsCount, resolveTopicsList } from './utils/resultMetrics.js';
+import ResultLayout from './components/result/ResultLayout.jsx';
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };
 const displayLanguage = (code) => LANGUAGE_NAMES[code] || code || "unsupported";
@@ -260,17 +256,33 @@ const MergedPodcastPlayer = () => {
   const txtExportAllowed = resultData?.txt_export_allowed === true;
   const pdfExportAllowed = resultData?.pdf_export_allowed === true;
   const showResults = isFinal || summaryPending || hasVideoReady || hasTextReady;
+  const subtitleText = status === 'queued'
+    ? 'Job queued — worker will pick it up in a moment...'
+    : isProcessing
+    ? (warning
+        ? `Summary unavailable for this language — generating highlight video…`
+        : 'Processing your videos...')
+    : summaryPending
+    ? (warning || 'Highlight video ready — generating AI summary...')
+    : isFinal
+    ? (resultData?.summary_unavailable
+        ? 'Summary unavailable — unsupported transcript language'
+        : 'Your summary is ready')
+    : status === 'cancelled'
+    ? 'This job was cancelled'
+    : 'Something went wrong';
 
   const saveToHistory = (resultData) => {
     if (historySavedRef.current) return;
     const username = JSON.parse(localStorage.getItem('user'))?.username;
     if (!username) return;
     historySavedRef.current = true;
-    const vids = resultData.video_ids || [];
-    const baseTitle = resultData.rich_output?.tldr
-      ? resultData.rich_output.tldr.slice(0, 80)
-      : `Merged summary (${vids.length} video${vids.length !== 1 ? 's' : ''})`;
-    const title = resultData.query ? `[Keyword: ${resultData.query}] ${baseTitle}` : baseTitle;
+    const vids = resultData.used_video_ids || resultData.video_ids || [];
+    // The library shows the video's own title (not a sentence of the summary) so entries are recognisable.
+    const names = vids.map((id) => resultData.source_titles?.[id]).filter(Boolean);
+    const title = names.length === 0
+      ? `Summary of ${vids.length} video${vids.length !== 1 ? 's' : ''}`
+      : names.length === 1 ? names[0] : `${names[0]} + ${names.length - 1} more`;
     authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -280,6 +292,8 @@ const MergedPodcastPlayer = () => {
         jobId: mergeId,
         title,
         videoCount: vids.length,
+        videoIds: vids.slice(0, 5),
+        ...(resultData.query ? { query: resultData.query } : {}),
         timestamp: new Date().toISOString(),
       }),
     }).catch(() => {});
@@ -379,8 +393,9 @@ const MergedPodcastPlayer = () => {
       <div style={styles.bgGradient} />
       <div style={styles.bgGrid} />
 
-      <div style={styles.container}>
-        {/* Header */}
+      <div style={showResults ? { ...styles.container, maxWidth: '1240px' } : styles.container}>
+        {/* Header (the results view has its own header inside ResultLayout) */}
+        {!showResults && (
         <motion.div
           style={styles.header}
           initial={{ opacity: 0, y: -20 }}
@@ -397,24 +412,9 @@ const MergedPodcastPlayer = () => {
               <span style={styles.topicBadgeQuery}>"{jobQuery}"</span>
             </div>
           )}
-          <p style={styles.subtitle}>
-            {status === 'queued'
-              ? 'Job queued — worker will pick it up in a moment...'
-              : isProcessing
-              ? (warning
-                  ? `Summary unavailable for this language — generating highlight video…`
-                  : 'Processing your videos...')
-              : summaryPending
-              ? (warning || 'Highlight video ready — generating AI summary...')
-              : isFinal
-              ? (resultData?.summary_unavailable
-                  ? 'Summary unavailable — unsupported transcript language'
-                  : 'Your summary is ready')
-              : status === 'cancelled'
-              ? 'This job was cancelled'
-              : 'Something went wrong'}
-          </p>
+          <p style={styles.subtitle}>{subtitleText}</p>
         </motion.div>
+        )}
 
         {/* Processing State */}
         {isProcessing && (
@@ -514,190 +514,29 @@ const MergedPodcastPlayer = () => {
 
         {/* Completed / Video-Ready State */}
         {showResults && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.1 }}
-          >
-            {/* Stats Grid */}
-            {metadata && (() => {
-              const topicsDisplay = formatTopicsCount(metadata.topics_found, resultData?.concepts);
-              const compressionDisplay = formatCompressionMetric(
-                metadata.compression_ratio,
-                metadata.total_source_words,
-                metadata.output_words
-              );
-              return (
-                <div style={styles.statsGrid}>
-                  {[
-                    { label: 'Topics Found', value: topicsDisplay, color: '#478BE0' },
-                    { label: 'Text Retained', value: compressionDisplay, color: '#22c55e' },
-                    { label: 'Output Words', value: resultData?.summary_unavailable ? '—' : (metadata.output_words ?? '—'), color: '#a855f7' },
-                    { label: videoUrl ? 'Videos Merged' : 'Sources Processed', value: metadata.video_count || '-', color: '#f59e0b' },
-                  ].map((stat, i) => (
-                    <motion.div
-                      key={i}
-                      style={styles.statCard}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.1 + i * 0.05 }}
-                    >
-                      <span style={{ ...styles.statValue, color: stat.color }}>{stat.value}</span>
-                      <span style={styles.statLabel}>{stat.label}</span>
-                    </motion.div>
-                  ))}
-                </div>
-              );
-            })()}
+          <ResultLayout
+            mergeId={mergeId}
+            subtitleText={subtitleText}
+            jobQuery={jobQuery}
+            resultData={resultData}
+            richOutput={richOutput}
+            summary={summary}
+            metadata={metadata}
+            summaryPending={summaryPending}
+            isFinal={isFinal}
+            videoUrl={videoUrl}
+            videoRef={videoRef}
+            audioUrl={audioUrl}
+            warning={warning}
+            previewOnly={previewOnly}
+            downloadAllowed={downloadAllowed}
+            copySummaryAllowed={copySummaryAllowed}
+            txtExportAllowed={txtExportAllowed}
+            pdfExportAllowed={pdfExportAllowed}
+            videoIds={videoIds}
+            displayLanguage={displayLanguage}
+            pendingSlot={
 
-            {/* Quality Check — two scores: summary vs video, and video vs summary.
-                Needs a finished summary; the /evaluate endpoint returns
-                { unavailable: true } for language-abort jobs, so we skip it
-                and show a clear notice instead. */}
-            {isFinal && !resultData?.summary_unavailable && (
-              <QualityPanel mergeId={mergeId} delay={0.18} />
-            )}
-            {isFinal && resultData?.summary_unavailable && (
-              <motion.div
-                style={{
-                  ...styles.tldrCard,
-                  borderColor: 'rgba(245,158,11,0.2)',
-                  background: 'rgba(245,158,11,0.04)',
-                }}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.18 }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  <span style={{ fontSize: 15, fontWeight: 700, color: '#f59e0b' }}>Quality Check Unavailable</span>
-                </div>
-                <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', margin: 0, lineHeight: 1.5 }}>
-                  Quality evaluation requires a written summary. No summary was generated
-                  because the transcript language ({displayLanguage(resultData.detected_language)}) is not
-                  supported. VidFusion currently supports English-language summarization.
-                </p>
-              </motion.div>
-            )}
-
-            {/* Rights, Attribution & Publication Guidance */}
-            {isFinal && (
-              <RightsPanel
-                jobId={mergeId}
-                initialGateStatus={resultData?.publication_gate_status}
-              />
-            )}
-
-            {/* Audio Player */}
-            {audioUrl && (
-              <motion.div
-                style={styles.audioCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-              >
-                <div style={styles.audioHeader}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#478BE0" strokeWidth="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                  <span style={styles.audioTitle}>Summary Audio</span>
-                </div>
-                <audio controls style={styles.audioPlayer}>
-                  <source src={audioUrl} type="audio/mpeg" />
-                </audio>
-              </motion.div>
-            )}
-
-            {warning && (
-              <motion.div
-                style={styles.warningCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.21 }}
-              >
-                <div style={styles.warningIcon}>!</div>
-                <div style={styles.warningBody}>
-                  <h3 style={styles.warningTitle}>Video Warning</h3>
-                  <p style={styles.warningText}>{warning}</p>
-                </div>
-              </motion.div>
-            )}
-
-            {resultData?.selected_keywords?.length > 0 && (() => {
-              const structuredCoverage = resultData?.structured_text_output?.keyword_coverage || [];
-              const coverageByKeyword = new Map(
-                structuredCoverage.map((item) => [item.keyword, item.status])
-              );
-              const covered = new Set(
-                (resultData.highlight_segments || []).flatMap((clip) => clip.keyword_matches || [])
-              );
-              return (
-                <motion.div style={styles.tldrCard} data-testid="keyword-coverage"
-                  initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-                  <h3 style={styles.sectionTitle}>Requested topic coverage</h3>
-                  {resultData.selected_keywords.map((keyword) => {
-                    const coverage = coverageByKeyword.get(keyword)
-                      || (covered.has(keyword) ? 'supported' : 'unsupported');
-                    return (
-                      <p key={keyword} style={styles.tldrText}>
-                        {coverage === 'supported' ? '✓' : coverage === 'partial' ? '◐' : '○'}{' '}
-                        {keyword}: {coverage === 'supported'
-                          ? 'supported by selected source evidence'
-                          : coverage === 'partial'
-                          ? 'partially supported by selected source evidence'
-                          : 'no meaningful supporting evidence found'}
-                      </p>
-                    );
-                  })}
-                </motion.div>
-              );
-            })()}
-
-            {/* Video Player */}
-            {videoUrl && (
-              <motion.div
-                style={styles.videoCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.22 }}
-              >
-                <div style={styles.audioHeader}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                  <span style={styles.audioTitle}>Video Highlights</span>
-                </div>
-                {previewOnly && (
-                  <div role="alert" style={{
-                    marginBottom: 14,
-                    padding: '12px 14px',
-                    borderRadius: 10,
-                    color: '#fcd34d',
-                    background: 'rgba(245, 158, 11, 0.10)',
-                    border: '1px solid rgba(245, 158, 11, 0.35)',
-                  }}>
-                    <strong>Private Preview Only.</strong>{' '}
-                    Rights for reuse/publication are not verified. Do not publish or redistribute without permission.
-                  </div>
-                )}
-                <video
-                  ref={videoRef}
-                  key={videoUrl}
-                  src={videoUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  style={styles.videoPlayer}
-                  poster=""
-                >
-                  <source src={videoUrl} type="video/mp4" />
-                  Your browser does not support the video tag.
-                </video>
-              </motion.div>
-            )}
-
-            {/* 9:16 Shorts & Reels Studio */}
-            {videoUrl && <ReelStudioCard mergeId={mergeId} />}
-
-            {/* Summary generating — shown while video is ready but the text
-                pipeline is still running */}
-            {summaryPending && (
               <motion.div
                 style={styles.tldrCard}
                 initial={{ opacity: 0, y: 20 }}
@@ -738,310 +577,14 @@ const MergedPodcastPlayer = () => {
                   })}
                 </div>
               </motion.div>
-            )}
-
-            {/* TL;DR */}
-            {richOutput?.tldr && (
-              <motion.div
-                style={styles.tldrCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.25 }}
-              >
-                <h3 style={styles.sectionTitle}>TL;DR</h3>
-                <p style={styles.tldrText}>{richOutput.tldr}</p>
-              </motion.div>
-            )}
-
-            {/* Summary */}
-            <motion.div
-              style={styles.summaryCard}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-            >
-              <h3 style={styles.sectionTitle}>AI Summary</h3>
-              {summaryPending ? (
-                <p style={{ ...styles.summaryText, fontStyle: 'italic', opacity: 0.6 }}>
-                  Generating AI summary…
-                </p>
-              ) : resultData?.summary_unavailable ? (
-                <p style={{ ...styles.summaryText, fontStyle: 'italic', color: 'rgba(245,158,11,0.85)' }}>
-                  {displayLanguage(resultData.detected_language)} transcript detected, but an English transcript could not be generated.
-                </p>
-              ) : resultData?.structured_text_output?.summary?.length > 0 ? (
-                resultData.structured_text_output.summary.map((paragraph, index) => (
-                  <p key={index} style={styles.summaryText}>{paragraph.text}</p>
-                ))
-              ) : (
-                <p style={styles.summaryText}>{summary}</p>
-              )}
-            </motion.div>
-
-            {/* Key Takeaways */}
-            {richOutput?.key_takeaways?.length > 0 && (
-              <motion.div
-                style={styles.richCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.35 }}
-              >
-                <h3 style={styles.sectionTitle}>
-                  {resultData?.content_type === 'narrative' ? 'Key Events' : 'Key Takeaways'}
-                </h3>
-                <ul style={styles.takeawayList}>
-                  {richOutput.key_takeaways.map((item, idx) => (
-                    <li key={idx} style={styles.takeawayItem}>
-                      <span style={styles.takeawayIcon}>&#10003;</span>
-                      <span style={styles.takeawayText}>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </motion.div>
-            )}
-
-            {/* Chapters */}
-            {richOutput?.chapters?.length > 0 && (
-              <motion.div
-                style={styles.richCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 }}
-              >
-                <h3 style={styles.sectionTitle}>Chapters</h3>
-                <div style={styles.chaptersList}>
-                  {richOutput.chapters.map((ch, idx) => {
-                    const hasTimestamp = ch.timestamp_seconds !== undefined && ch.timestamp_seconds !== null;
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          ...styles.chapterItem,
-                          cursor: hasTimestamp ? 'pointer' : 'default',
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          transition: 'background 0.2s ease',
-                        }}
-                        className={hasTimestamp ? 'hover:bg-white/5' : ''}
-                        onClick={() => {
-                          if (hasTimestamp) {
-                            handleSeekToTimestamp(ch.timestamp_seconds);
-                          }
-                        }}
-                        title={hasTimestamp ? `Jump to ${ch.timestamp_label || 'chapter'}` : ''}
-                      >
-                        <div style={styles.chapterNumber}>{String(idx + 1).padStart(2, '0')}</div>
-                        <div style={styles.chapterContent}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <h4 style={styles.chapterTitle}>{ch.title}</h4>
-                            {ch.timestamp_label && (
-                              <span style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '2px 8px',
-                                borderRadius: '9999px',
-                                fontSize: '0.72rem',
-                                fontWeight: 600,
-                                background: 'rgba(59, 130, 246, 0.15)',
-                                color: '#60a5fa',
-                                border: '1px solid rgba(59, 130, 246, 0.3)',
-                              }}>
-                                ▶ {ch.timestamp_label}
-                              </span>
-                            )}
-                          </div>
-                          <p style={styles.chapterText}>{ch.text}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Best Quotes */}
-            {richOutput?.best_quotes?.length > 0 && (
-              <motion.div
-                style={styles.richCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.45 }}
-              >
-                <h3 style={styles.sectionTitle}>Best Quotes</h3>
-                <div style={styles.quotesList}>
-                  {richOutput.best_quotes.map((q, idx) => (
-                    <div key={idx} style={styles.quoteItem}>
-                      <p style={styles.quoteText}>"{q.text}"</p>
-                      {q.speaker && <span style={styles.quoteSpeaker}>— {q.speaker}</span>}
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Who Should Watch / Who Can Skip */}
-            {(richOutput?.who_should_watch || richOutput?.who_can_skip) && (
-              <motion.div
-                style={styles.whoGrid}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.5 }}
-              >
-                {richOutput.who_should_watch && (
-                  <div style={styles.whoCard}>
-                    <h4 style={{ ...styles.whoTitle, color: '#22c55e' }}>Who Should Watch</h4>
-                    <p style={styles.whoText}>{richOutput.who_should_watch}</p>
-                  </div>
-                )}
-                {richOutput.who_can_skip && (
-                  <div style={styles.whoCard}>
-                    <h4 style={{ ...styles.whoTitle, color: '#f59e0b' }}>Who Can Skip</h4>
-                    <p style={styles.whoText}>{richOutput.who_can_skip}</p>
-                  </div>
-                )}
-              </motion.div>
-            )}
-
-            {/* Action Steps */}
-            {richOutput?.action_steps?.length > 0 && (
-              <motion.div
-                style={styles.richCard}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.55 }}
-              >
-                <h3 style={styles.sectionTitle}>Action Steps</h3>
-                <ol style={styles.actionStepsList}>
-                  {richOutput.action_steps.map((step, idx) => (
-                    <li key={idx} style={styles.actionStepItem}>{step}</li>
-                  ))}
-                </ol>
-              </motion.div>
-            )}
-
-            {/* Topics */}
-            {(() => {
-              const resolvedTopics = resolveTopicsList(metadata?.topics_found, resultData?.concepts);
-              if (resolvedTopics.length === 0) return null;
-              return (
-                <motion.div
-                  style={styles.topicsCard}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.6 }}
-                >
-                  <h3 style={styles.sectionTitle}>Key Topics</h3>
-                  <div style={styles.topicsWrap}>
-                    {resolvedTopics.slice(0, 10).map((topic, idx) => (
-                      <span key={idx} style={styles.topicTag}>{topic}</span>
-                    ))}
-                  </div>
-                </motion.div>
-              );
-            })()}
-
-            {/* Interactive Video Chat & Q&A */}
-            <VideoChatPanel mergeId={mergeId} onSeek={handleSeekToTimestamp} />
-
-            {/* Export Buttons — need a finished summary; hidden while it's
-                still generating (video_ready). */}
-            {!summaryPending && (copySummaryAllowed || txtExportAllowed || pdfExportAllowed || downloadAllowed) && (
-              <motion.div
-                style={styles.exportRow}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.65 }}
-              >
-                {copySummaryAllowed && (
-                <button
-                  style={styles.exportBtn}
-                  onClick={() => {
-                    const text = [
-                      richOutput?.tldr ? `TL;DR: ${richOutput.tldr}\n` : '',
-                      `SUMMARY:\n${summary}\n`,
-                      richOutput?.key_takeaways?.length
-                        ? `${resultData?.content_type === 'narrative' ? 'KEY EVENTS' : 'KEY TAKEAWAYS'}:\n${richOutput.key_takeaways.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n`
-                        : '',
-                      richOutput?.chapters?.length ? `CHAPTERS:\n${richOutput.chapters.map((c, i) => `${i + 1}. ${c.title}\n${c.text}`).join('\n\n')}\n` : '',
-                      richOutput?.action_steps?.length ? `ACTION STEPS:\n${richOutput.action_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : '',
-                    ].filter(Boolean).join('\n');
-                    navigator.clipboard.writeText(text);
-                    alert('Copied to clipboard!');
-                  }}
-                >
-                  Copy Text
-                </button>
-                )}
-                {txtExportAllowed && (
-                  <button style={styles.exportBtn} onClick={() => downloadProtectedExport('text')}>
-                    Download TXT
-                  </button>
-                )}
-                {pdfExportAllowed && (
-                <button
-                  style={{ ...styles.exportBtn, background: 'linear-gradient(135deg, rgba(239,68,68,0.15), rgba(239,68,68,0.05))', borderColor: 'rgba(239,68,68,0.3)' }}
-                  onClick={() => downloadProtectedExport('pdf')}
-                >
-                  Download PDF
-                </button>
-                )}
-                {downloadAllowed && resultData?.video_download_url && (
-                  <button
-                    style={{ ...styles.exportBtn, background: 'linear-gradient(135deg, rgba(71,139,224,0.15), rgba(71,139,224,0.05))', borderColor: 'rgba(71,139,224,0.3)' }}
-                    onClick={() => window.open(`${API_BASE_URL}${resultData.video_download_url}`, '_blank', 'noopener,noreferrer')}
-                  >
-                    Download Video
-                  </button>
-                )}
-                {downloadAllowed && resultData?.audio_download_url && (
-                  <button
-                    style={{ ...styles.exportBtn, background: 'linear-gradient(135deg, rgba(71,139,224,0.15), rgba(71,139,224,0.05))', borderColor: 'rgba(71,139,224,0.3)' }}
-                    onClick={() => window.open(`${API_BASE_URL}${resultData.audio_download_url}`, '_blank', 'noopener,noreferrer')}
-                  >
-                    Download Audio
-                  </button>
-                )}
-              </motion.div>
-            )}
-
-            {/* Action */}
-            <motion.div
-              style={styles.actionRow}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.7 }}
-            >
-              <button style={styles.btnPrimary} onClick={handleBack}>
-                Create Another Summary
-              </button>
-              {/* Only offered when this job has no video yet — with one, the
-                  button would just re-do work the page is already showing. */}
-              {!videoUrl && (
-                <button
-                  style={{
-                    ...styles.btnPrimary,
-                    background: isCompiling
-                      ? 'rgba(168, 85, 247, 0.3)'
-                      : 'linear-gradient(135deg, #a855f7, #7c3aed)',
-                    boxShadow: '0 4px 20px rgba(168,85,247,0.3)',
-                    opacity: isCompiling ? 0.7 : 1,
-                    cursor: isCompiling ? 'not-allowed' : 'pointer',
-                  }}
-                  onClick={handleAutoCompile}
-                  disabled={isCompiling}
-                  title={`Generate a video highlight reel from ${videoIds.length || 1} source video${videoIds.length > 1 ? 's' : ''}`}
-                >
-                  {isCompiling ? 'Generating...' : 'Generate Video Highlights'}
-                </button>
-              )}
-            </motion.div>
-            {compileError && (
-              <p style={{ color: '#ef4444', fontSize: '13px', textAlign: 'center', marginTop: '8px' }}>
-                {compileError}
-              </p>
-            )}
-          </motion.div>
+            }
+            onBack={handleBack}
+            onSeek={handleSeekToTimestamp}
+            onDownloadExport={downloadProtectedExport}
+            onAutoCompile={handleAutoCompile}
+            isCompiling={isCompiling}
+            compileError={compileError}
+          />
         )}
 
         {/* Error State */}
@@ -1071,7 +614,8 @@ const styles = {
     color: '#fff',
     fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
     position: 'relative',
-    overflow: 'hidden',
+    // clip (not hidden): hidden makes this a scroll container and silently disables position: sticky inside.
+    overflow: 'clip',
   },
   bgGradient: {
     position: 'absolute',
@@ -1092,7 +636,7 @@ const styles = {
     zIndex: 1,
     maxWidth: '800px',
     margin: '0 auto',
-    padding: '100px 24px 80px',
+    padding: 'var(--page-top, 100px) 24px 80px',
   },
   header: {
     textAlign: 'center',
@@ -1104,7 +648,7 @@ const styles = {
     gap: '6px',
     background: 'none',
     border: 'none',
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: '13px',
     fontWeight: 500,
     cursor: 'pointer',
@@ -1134,7 +678,7 @@ const styles = {
     fontSize: '0.85rem',
   },
   topicBadgeLabel: {
-    color: 'rgba(255, 255, 255, 0.5)',
+    color: 'rgba(255, 255, 255, 0.6)',
     fontWeight: 500,
   },
   topicBadgeQuery: {
@@ -1143,7 +687,7 @@ const styles = {
   },
   subtitle: {
     fontSize: '1rem',
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
     margin: 0,
   },
   processingCard: {
@@ -1226,7 +770,7 @@ const styles = {
   },
   statLabel: {
     fontSize: '0.75rem',
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
     textTransform: 'uppercase',
     letterSpacing: '0.05em',
   },
@@ -1373,7 +917,7 @@ const styles = {
   },
   errorText: {
     fontSize: '0.9rem',
-    color: 'rgba(255,255,255,0.5)',
+    color: 'rgba(255,255,255,0.6)',
     marginBottom: '24px',
   },
   // ===== Rich Output Styles =====
@@ -1463,7 +1007,7 @@ const styles = {
   chapterText: {
     fontSize: '0.88rem',
     lineHeight: 1.6,
-    color: 'rgba(255,255,255,0.55)',
+    color: 'rgba(255,255,255,0.6)',
     margin: 0,
   },
   quotesList: {
@@ -1484,7 +1028,7 @@ const styles = {
   },
   quoteSpeaker: {
     fontSize: '0.8rem',
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.6)',
     fontWeight: 500,
   },
   whoGrid: {
@@ -1567,7 +1111,7 @@ const styles = {
   },
   chatSubtext: {
     fontSize: '0.85rem',
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(255,255,255,0.6)',
     margin: '-8px 0 16px',
   },
   chatInputRow: {
@@ -1619,7 +1163,7 @@ const styles = {
   },
   chatSourcesLabel: {
     fontSize: '0.75rem',
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(255,255,255,0.6)',
     fontWeight: 600,
     textTransform: 'uppercase',
     letterSpacing: '0.05em',

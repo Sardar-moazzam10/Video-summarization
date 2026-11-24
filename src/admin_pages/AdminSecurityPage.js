@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SettingsTabs from '../components/settings/SettingsTabs.jsx';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import './AdminPanelStyles.css';
@@ -99,13 +100,14 @@ const AdminSecurityPage = () => {
           </nav>
         </aside>
 
-        <main className="admin-main">
+        <div className="admin-main">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3 }}
           >
-            <h1 className="admin-heading">Security</h1>
+            <SettingsTabs admin />
+            <h2 className="admin-heading">Password &amp; security</h2>
             <p className="admin-subheading">Manage your password and account security</p>
 
             <div className="admin-card">
@@ -124,10 +126,13 @@ const AdminSecurityPage = () => {
                     />
                     <button
                       type="button"
+                      aria-label={showOld ? 'Hide password' : 'Show password'}
                       onClick={() => setShowOld(!showOld)}
                       style={{
+                        minWidth: '32px',
+                        minHeight: '32px',
                         position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)',
-                        background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)',
+                        background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)',
                         cursor: 'pointer', fontSize: '13px', fontFamily: 'inherit',
                       }}
                     >
@@ -148,10 +153,13 @@ const AdminSecurityPage = () => {
                     />
                     <button
                       type="button"
+                      aria-label={showNew ? 'Hide password' : 'Show password'}
                       onClick={() => setShowNew(!showNew)}
                       style={{
+                        minWidth: '32px',
+                        minHeight: '32px',
                         position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)',
-                        background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)',
+                        background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)',
                         cursor: 'pointer', fontSize: '13px', fontFamily: 'inherit',
                       }}
                     >
@@ -185,7 +193,7 @@ const AdminSecurityPage = () => {
 
             <div className="admin-card">
               <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'rgba(255,255,255,0.7)', margin: '0 0 8px' }}>Forgot your password?</h3>
-              <p style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.35)', margin: '0 0 16px' }}>
+              <p style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.6)', margin: '0 0 16px' }}>
                 Reset your password via email verification.
               </p>
               <button
@@ -196,7 +204,7 @@ const AdminSecurityPage = () => {
               </button>
             </div>
           </motion.div>
-        </main>
+        </div>
       </div>
     </div>
   );

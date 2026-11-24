@@ -1,0 +1,39 @@
+/* Keyword search hero. Prefixed vf-kw- so nothing else is affected. */
+.vf-kw-hero { max-width: 860px; margin: 0 auto 26px; text-align: center; }
+.vf-kw-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 13px; color: #8ecaff; background: rgba(71, 139, 224, 0.13); border: 1px solid rgba(88, 173, 255, 0.55); }
+.vf-kw-pill b { width: 7px; height: 7px; border-radius: 50%; background: #58adff; box-shadow: 0 0 10px #58adff; }
+.vf-kw-hero h1 { margin: 16px 0 10px; font-size: clamp(30px, 4.4vw, 46px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; color: #fff; }
+.vf-kw-sub { margin: 0 auto 24px; max-width: 560px; color: rgba(255, 255, 255, 0.74); font-size: 16px; line-height: 1.5; }
+
+.vf-kw-search { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 7px 7px 18px; border-radius: 18px; background: #0f1522; border: 1px solid rgba(255, 255, 255, 0.13); color: rgba(255, 255, 255, 0.55); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 60px rgba(99, 102, 241, 0.12); transition: border-color 0.2s, box-shadow 0.2s; }
+.vf-kw-search:focus-within { border-color: rgba(88, 173, 255, 0.55); box-shadow: 0 0 0 4px rgba(71, 139, 224, 0.15), 0 30px 80px rgba(0, 0, 0, 0.5); }
+.vf-kw-search > svg { flex: none; }
+.vf-kw-search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: #fff; font: inherit; font-size: 16px; padding: 10px 0; }
+.vf-kw-search input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.vf-kw-x { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: none; border: 0; color: rgba(255, 255, 255, 0.6); cursor: pointer; }
+.vf-kw-x:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.vf-kw-go { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 96px; min-height: 44px; padding: 0 22px; border-radius: 12px; border: 0; color: #fff; font: inherit; font-weight: 600; cursor: pointer; background: linear-gradient(135deg, #478be0, #8b5cf6); box-shadow: 0 10px 34px rgba(99, 102, 241, 0.4); transition: filter 0.18s, transform 0.18s; }
+.vf-kw-go:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+.vf-kw-go:disabled { opacity: 0.7; cursor: progress; }
+
+.vf-kw-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.07); background: rgba(255, 255, 255, 0.02); font-size: 13px; color: rgba(255, 255, 255, 0.74); text-align: left; }
+.vf-kw-info > svg { flex: none; color: #58adff; }
+.vf-kw-info span { flex: 1 1 240px; min-width: 0; }
+.vf-kw-info b { color: #fff; font-weight: 600; }
+.vf-kw-info button { margin-left: auto; min-height: 36px; background: none; border: 0; padding: 0 2px; color: #8ecaff; font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.vf-kw-info button:hover { color: #fff; }
+
+.vf-kw-ex { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; }
+.vf-kw-ex span { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-right: 4px; }
+.vf-kw-ex button { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.13); background: rgba(255, 255, 255, 0.02); color: rgba(255, 255, 255, 0.74); font: inherit; font-size: 13px; cursor: pointer; transition: 0.15s; }
+.vf-kw-ex button:hover { border-color: rgba(88, 173, 255, 0.55); color: #fff; background: rgba(71, 139, 224, 0.13); }
+
+.vf-kw-hero button:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; border-radius: 10px; }
+
+@media (max-width: 560px) {
+  .vf-kw-search { flex-wrap: wrap; padding: 8px; border-radius: 16px; }
+  .vf-kw-search > svg { margin-left: 8px; }
+  .vf-kw-search input { flex: 1 1 calc(100% - 90px); }
+  .vf-kw-go { width: 100%; }
+  .vf-kw-info button { margin-left: 0; }
+}

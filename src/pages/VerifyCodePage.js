@@ -111,12 +111,16 @@ const VerifyCodePage = () => {
                 type="text"
                 inputMode="numeric"
                 maxLength={1}
+                aria-label={`Digit ${i + 1} of 6`}
+                autoComplete="one-time-code"
                 value={digit}
                 onChange={(e) => handleDigitChange(i, e.target.value)}
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 onPaste={i === 0 ? handlePaste : undefined}
                 style={{
-                  width: '48px',
+                  flex: '1 1 0',
+                  minWidth: 0,
+                  maxWidth: '48px',
                   height: '56px',
                   textAlign: 'center',
                   fontSize: '22px',

@@ -1,5 +1,20 @@
 import axios from 'axios';
 import { API_BASE_URL } from './config/api.js';
+import { decodeHtmlEntities } from './utils/decodeHtml.js';
+
+const decodeSnippetText = (item) => {
+  if (!item?.snippet) return item;
+  const { title, channelTitle, description } = item.snippet;
+  return {
+    ...item,
+    snippet: {
+      ...item.snippet,
+      title: decodeHtmlEntities(title),
+      channelTitle: decodeHtmlEntities(channelTitle),
+      description: decodeHtmlEntities(description),
+    },
+  };
+};
 
 const SEARCH_URL = `${API_BASE_URL}/api/v1/youtube/search`;
 
@@ -42,7 +57,7 @@ export const fetchVideos = async (searchQuery, options = {}) => {
 
     const response = await axios.get(SEARCH_URL, { params });
 
-    const items = response.data?.items || [];
+    const items = (response.data?.items || []).map(decodeSnippetText);
 
     // The local relevance filter only exists to counteract the injected " podcast"
     // suffix pulling in off-topic results. A plain search is already ranked by

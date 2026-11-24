@@ -255,7 +255,7 @@ const AdminUserListPage = () => {
           </nav>
         </aside>
 
-        <main className="admin-main admin-main-wide">
+        <div className="admin-main admin-main-wide">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -370,21 +370,22 @@ const AdminUserListPage = () => {
                 <tbody>
                   {filteredUsers.map((user, index) => (
                     <tr key={user.originalUsername || index}>
-                      <td>
-                        <input className="admin-table-input" value={user.firstName || ""} onChange={(e) => handleInputChange(index, "firstName", e.target.value)} />
+                      <td data-label="First name">
+                        <input className="admin-table-input" aria-label={`First name for ${user.originalUsername || user.username}`} value={user.firstName || ""} onChange={(e) => handleInputChange(index, "firstName", e.target.value)} />
                       </td>
-                      <td>
-                        <input className="admin-table-input" value={user.lastName || ""} onChange={(e) => handleInputChange(index, "lastName", e.target.value)} />
+                      <td data-label="Last name">
+                        <input className="admin-table-input" aria-label={`Last name for ${user.originalUsername || user.username}`} value={user.lastName || ""} onChange={(e) => handleInputChange(index, "lastName", e.target.value)} />
                       </td>
-                      <td>
-                        <input className="admin-table-input" value={user.username || ""} onChange={(e) => handleInputChange(index, "username", e.target.value)} />
+                      <td data-label="Username">
+                        <input className="admin-table-input" aria-label={`Username for ${user.originalUsername || user.username}`} value={user.username || ""} onChange={(e) => handleInputChange(index, "username", e.target.value)} />
                       </td>
-                      <td>
-                        <input className="admin-table-input" value={user.email || ""} onChange={(e) => handleInputChange(index, "email", e.target.value)} />
+                      <td data-label="Email">
+                        <input className="admin-table-input" aria-label={`Email for ${user.originalUsername || user.username}`} value={user.email || ""} onChange={(e) => handleInputChange(index, "email", e.target.value)} />
                       </td>
-                      <td>
+                      <td data-label="Role">
                         <select
                           className="admin-table-select"
+                          aria-label={`Role for ${user.originalUsername || user.username}`}
                           style={{ width: "100%" }}
                           value={user.role || "user"}
                           onChange={(e) => handleInputChange(index, "role", e.target.value)}
@@ -393,7 +394,7 @@ const AdminUserListPage = () => {
                           <option value="admin">Admin</option>
                         </select>
                       </td>
-                      <td style={{ textAlign: "center" }}>
+                      <td data-label="Status" style={{ textAlign: "center" }}>
                         <span style={{
                           display: "inline-block",
                           padding: "4px 10px",
@@ -407,7 +408,7 @@ const AdminUserListPage = () => {
                           {user.isActive === false ? "Inactive" : "Active"}
                         </span>
                       </td>
-                      <td style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+                      <td data-label="Actions" style={{ textAlign: "center", whiteSpace: "nowrap" }}>
                         <div style={{ display: "inline-flex", gap: "8px", alignItems: "center" }}>
                           <button
                             className="admin-btn-primary admin-btn-sm"
@@ -446,7 +447,7 @@ const AdminUserListPage = () => {
                   ))}
                   {filteredUsers.length === 0 && (
                     <tr>
-                      <td colSpan="7" style={{ textAlign: "center", padding: "32px", color: "rgba(255,255,255,0.35)" }}>
+                      <td colSpan="7" style={{ textAlign: "center", padding: "32px", color: "rgba(255,255,255,0.6)" }}>
                         No users found.
                       </td>
                     </tr>
@@ -455,7 +456,7 @@ const AdminUserListPage = () => {
               </table>
             </div>
           </motion.div>
-        </main>
+        </div>
       </div>
     </div>
   );

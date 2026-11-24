@@ -3,7 +3,7 @@
 .summary-wrapper {
     text-align: center;
     /* Top padding clears the fixed 56px navbar (Navbar.css) — 50px clipped it. */
-    padding: 110px 20px 60px;
+    padding: var(--page-top, 110px) 20px 60px;
     background: linear-gradient(-45deg, #0F172A, #1E293B, #0F172A, #1E293B);
     background-size: 400% 400%;
     animation: gradientAnimation 20s ease infinite, fadeIn 0.7s ease-in-out;
@@ -88,7 +88,7 @@
     margin: -20px auto 32px;
     font-size: 15px;
     line-height: 1.6;
-    color: rgba(255, 255, 255, 0.5);
+    color: rgba(255, 255, 255, 0.6);
     position: relative;
     z-index: 1;
   }
@@ -145,7 +145,7 @@
     font-weight: 700;
     letter-spacing: 0.09em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.6);
   }
 
   .snippet-text {
@@ -168,7 +168,7 @@
   .snippet-placeholder {
     margin: 0;
     font-size: 14px;
-    color: rgba(255, 255, 255, 0.3);
+    color: rgba(255, 255, 255, 0.6);
     font-style: normal;
   }
 
@@ -321,7 +321,7 @@
   /* Mobile */
   @media (max-width: 640px) {
     .summary-wrapper {
-      padding: 96px 14px 48px;
+      padding: var(--page-top, 96px) 14px 48px;
     }
 
     .summary-title {

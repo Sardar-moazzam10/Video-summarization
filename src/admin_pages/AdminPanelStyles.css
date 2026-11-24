@@ -30,7 +30,8 @@
 .admin-sidebar {
   width: 260px;
   flex-shrink: 0;
-  padding: 16px 16px 24px;
+  /* Start below the fixed floating navbar (same 90px clearance as .admin-main). */
+  padding: 90px 16px 24px;
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(17, 24, 39, 0.3);
 }
@@ -78,14 +79,14 @@
 
 .admin-sidebar-role {
   font-size: 12px;
-  color: rgba(14, 165, 233, 0.7);
+  color: rgba(14, 165, 233, 1);
   margin: 2px 0 0;
   font-weight: 500;
 }
 
 .admin-sidebar-email {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.6);
   margin: 2px 0 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -107,7 +108,7 @@
   background: none;
   border: none;
   border-radius: 10px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.6);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -159,7 +160,7 @@
 
 .admin-subheading {
   font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.6);
   margin: 0 0 24px;
 }
 
@@ -197,7 +198,7 @@
 .admin-label {
   font-size: 13px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .admin-input {
@@ -215,7 +216,7 @@
 }
 
 .admin-input::placeholder {
-  color: rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .admin-input:focus {
@@ -350,7 +351,7 @@
   text-align: left;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.6);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -421,7 +422,7 @@
 
 .admin-danger-desc {
   font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.6);
   margin: 0 0 16px;
 }
 
@@ -478,4 +479,41 @@
   .admin-form-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Phones: each user becomes a labelled card so every field and action is reachable without sideways scrolling. */
+@media (max-width: 640px) {
+  .admin-table-wrap { overflow: visible; border: 0; background: none; }
+  .admin-table, .admin-table tbody, .admin-table tr, .admin-table td { display: block; width: 100%; }
+  .admin-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .admin-table tbody tr {
+    margin-bottom: 12px;
+    padding: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .admin-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    border: 0;
+    text-align: left !important;
+    width: 100% !important;
+  }
+  .admin-table td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 84px;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.6);
+  }
+  .admin-table td > .admin-table-input, .admin-table td > .admin-table-select { flex: 1; min-width: 0; width: 100%; }
+  .admin-table td[data-label="Actions"] { flex-wrap: wrap; justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .admin-table td[data-label="Actions"] { white-space: normal !important; }
+  .admin-table td[data-label="Actions"] > div { flex-wrap: wrap; }
 }

@@ -1,0 +1,58 @@
+/**
+ * Reproduced live: the scorecard was ready on the server, but the page said
+ * "Measuring summary & video quality…" forever. QualityPanel re-polled only when
+ * `evaluation_state` CHANGED, and it stays "running" between polls, so it polled once.
+ */
+import React from 'react';
+import { act, render, screen } from '@testing-library/react';
+
+jest.mock('framer-motion', () => {
+  const React = require('react');
+  const passthrough = (tag) =>
+    React.forwardRef(({ children, initial, animate, exit, transition, whileHover, whileTap, ...rest }, ref) =>
+      React.createElement(tag, { ...rest, ref }, children)
+    );
+  return { motion: new Proxy({}, { get: (_, tag) => passthrough(tag) }), AnimatePresence: ({ children }) => children };
+});
+jest.mock('./config/api.js', () => ({
+  API_BASE_URL: 'http://localhost:8000',
+  authenticatedFetch: jest.fn(),
+}));
+
+import { authenticatedFetch } from './config/api.js';
+import QualityPanel from './QualityPanel.js';
+
+// A fresh object per response, exactly like parsing JSON off the network (a shared object would
+// make React bail out of the state update and hide the bug).
+const respond = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ...body }) });
+const running = { evaluation_state: 'running', summary_score: null, video_score: null, check_a: {}, check_b: {} };
+const done = {
+  evaluation_state: 'completed', summary_score: 64, video_score: 93.8,
+  check_a: { verdict: 'FAIR — captures the gist' }, check_b: { verdict: 'GOOD — matches' },
+};
+
+beforeEach(() => { jest.useFakeTimers(); authenticatedFetch.mockReset(); });
+afterEach(() => { jest.useRealTimers(); });
+
+test('keeps polling while the scorecard is still running and shows the scores when ready', async () => {
+  authenticatedFetch
+    .mockImplementationOnce(() => respond(running))
+    .mockImplementationOnce(() => respond(running))
+    .mockImplementationOnce(() => respond(running))
+    .mockImplementation(() => respond(done));
+  const onData = jest.fn();
+
+  render(<QualityPanel mergeId="job-1" onData={onData} />);
+  await act(async () => {});
+  expect(screen.getByText(/Measuring summary & video quality/)).toBeInTheDocument();
+
+  // Each poll: fire the 3s timer, then let the mocked fetch -> json -> setState chain settle.
+  for (let i = 0; i < 5; i += 1) {
+    await act(async () => { jest.advanceTimersByTime(3100); });
+    await act(async () => { for (let k = 0; k < 6; k += 1) await Promise.resolve(); });
+  }
+
+  expect(screen.getByText('AI Summary')).toBeInTheDocument();
+  expect(authenticatedFetch.mock.calls.length).toBeGreaterThanOrEqual(4);
+  expect(onData).toHaveBeenLastCalledWith(expect.objectContaining({ summary_score: 64, video_score: 93.8 }));
+});

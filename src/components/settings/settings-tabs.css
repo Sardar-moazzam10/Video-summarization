@@ -1,0 +1,10 @@
+.vf-set-head { margin-bottom: 22px; font-family: 'Inter', system-ui, sans-serif; color: #fff; }
+.vf-set-head h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); letter-spacing: -0.03em; font-weight: 800; line-height: 1.1; }
+.vf-set-head p { margin: 6px 0 18px; color: rgba(255, 255, 255, 0.58); }
+.vf-set-tabs { display: flex; gap: 4px; padding: 4px; width: max-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; background: rgba(255, 255, 255, 0.05); border-radius: 12px; }
+.vf-set-tabs::-webkit-scrollbar { display: none; }
+.vf-set-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 9px; color: rgba(255, 255, 255, 0.55); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: color 0.15s, background 0.15s; }
+.vf-set-tab:hover { color: #fff; }
+.vf-set-tab.is-on { background: #141c2e; color: #fff; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset; }
+.vf-set-tab:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; }
+.vf-set-tab.is-on .vfs-ic { color: #58adff; }

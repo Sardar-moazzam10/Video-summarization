@@ -84,7 +84,7 @@ const SummarizedPlayer = () => {
   if (!videoData || videoData.length === 0) {
     return (
       <div className="summary-wrapper">
-        <h2 className="summary-title">No mentions to show</h2>
+        <h1 className="summary-title">No mentions to show</h1>
         <p className="summary-subtitle">
           Run a keyword search first, then choose “Best Moments”.
         </p>

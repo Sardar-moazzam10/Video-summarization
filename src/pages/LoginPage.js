@@ -68,9 +68,11 @@ const LoginPage = () => {
         setIsError(true);
       }
     } catch (error) {
-      const msg = extractErrorMessage(
-        error.response?.data, 'Login failed. Please check your credentials.'
-      );
+      // No response means the request never reached the API (offline, server down);
+      // that is not a credentials problem and must not be reported as one.
+      const msg = error.response
+        ? extractErrorMessage(error.response.data, 'Login failed. Please check your credentials.')
+        : "Can't reach the server. Check your connection and try again.";
       setMessage(msg);
       setIsError(true);
     } finally {

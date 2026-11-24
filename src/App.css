@@ -9,7 +9,17 @@
   inset: 0;
   pointer-events: none;
   z-index: 9999;
-  transition: background 0.3s ease;
+  background: radial-gradient(800px circle at var(--glow-x, 50%) var(--glow-y, 30%), rgba(71, 139, 224, 0.06), transparent 40%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-glow { display: none; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .App-logo {
@@ -185,3 +195,25 @@
     padding: 16px;
   }
 }
+.route-fallback {
+  min-height: 60vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary, rgba(255,255,255,0.5));
+  font-size: 0.9rem;
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 8px;
+  z-index: 10000;
+  padding: 10px 16px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--brand-500, #478BE0);
+  color: #fff;
+  font-weight: 600;
+}
+.skip-link:focus { top: 8px; }
+main:focus { outline: none; }

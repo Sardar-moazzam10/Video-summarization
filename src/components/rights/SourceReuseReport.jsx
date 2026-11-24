@@ -68,19 +68,19 @@ const SourceReuseReport = ({ report }) => {
 
               <div className="grid grid-cols-3 gap-2 text-xs text-dark-300 mt-2">
                 <div>
-                  <span className="text-dark-500 block">Source Total</span>
+                  <span className="text-dark-400 block">Source Total</span>
                   <span className="font-medium text-dark-200">
                     {formatSeconds(src.source_media_seconds)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-dark-500 block">Selected Time</span>
+                  <span className="text-dark-400 block">Selected Time</span>
                   <span className="font-medium text-dark-200">
                     {formatSeconds(src.used_seconds)} ({ratioPercent}%)
                   </span>
                 </div>
                 <div>
-                  <span className="text-dark-500 block">Longest Clip</span>
+                  <span className="text-dark-400 block">Longest Clip</span>
                   <span className="font-medium text-dark-200">
                     {formatSeconds(src.max_continuous_interval_seconds)}
                   </span>

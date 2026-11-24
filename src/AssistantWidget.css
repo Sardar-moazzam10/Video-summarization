@@ -191,7 +191,7 @@
 
 .assistant-header-subtitle {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.6);
   font-weight: 500;
   margin: 0;
 }
@@ -202,7 +202,7 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.05);
   border: none;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -352,6 +352,27 @@
 /* ============================================
    Responsive
    ============================================ */
+
+/* The fixed selection bar (Summarize / Clear) spans nearly the whole width up to
+   ~1100px, so the bottom-right button would sit on its primary action. Lift it
+   above the bar while one is on screen. */
+@media (max-width: 1100px) {
+  body:has([data-selection-bar]) .assistant-fab {
+    bottom: 140px;
+  }
+}
+
+/* The result page's sticky Copy/Export bar sits at the bottom on narrow screens. */
+@media (max-width: 740px) {
+  body:has(.rv-mbar) .assistant-fab {
+    bottom: 84px;
+  }
+}
+
+/* The "Ask the video" tab is already a chat; the floating assistant would sit on its Send button. */
+body:has(#rv-panel-chat:not([hidden])) .assistant-fab {
+  display: none;
+}
 
 @media (max-width: 480px) {
   .assistant-fab {

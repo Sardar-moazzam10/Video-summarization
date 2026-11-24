@@ -18,6 +18,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DurationSelector from './DurationSelector';
 import { API, authenticatedFetch } from '../../config/api';
+import { MAX_SOURCE_VIDEOS } from '../../utils/sourceSelection';
 
 const getVideoId = (v) => {
   if (!v) return '';
@@ -219,8 +220,8 @@ const MultiSelectBar = ({
     if (validationStatus === 'verification_failed') return 'Unverified';
     const labels = {
       5: '5 min • Quick',
-      10: '10 min • Brief',
-      15: '15 min • Full',
+      10: '10 min • Key concepts',
+      15: '15 min • Balanced',
       20: '20 min • Detailed',
       30: '30 min • Comprehensive',
     };
@@ -259,6 +260,7 @@ const MultiSelectBar = ({
           {/* Main Bar */}
           <motion.div
             className="fixed bottom-0 left-0 right-0 z-50 p-4"
+            data-selection-bar
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
@@ -270,7 +272,9 @@ const MultiSelectBar = ({
                 <AnimatePresence>
                   {showDurationPicker && (
                     <motion.div
-                      className="p-4 border-b border-dark-700"
+                      className="p-4 border-b border-dark-700 overflow-y-auto overscroll-contain"
+                      // Capped so every length option stays reachable on a short or small screen.
+                      style={{ maxHeight: 'min(62vh, 560px)' }}
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
@@ -335,6 +339,7 @@ const MultiSelectBar = ({
                       <div className="hidden sm:block">
                         <p className="text-white font-medium">
                           {count === 1 ? '1 video' : `${count} videos`}
+                          <span className="text-dark-400 text-xs font-normal"> of {MAX_SOURCE_VIDEOS} max</span>
                         </p>
                         <p className="text-dark-400 text-xs">
                           {combinedDurationLabel ? combinedDurationLabel : 'selected'}
@@ -343,9 +348,10 @@ const MultiSelectBar = ({
                     </motion.div>
 
                     {/* Video Thumbnails */}
-                    <div className="flex-1 flex items-center gap-2 overflow-x-auto py-1 px-2">
+                    {/* Below sm the strip is squeezed to ~16px (thumbnails are 64px), so it is hidden. */}
+                    <div className="flex-1 hidden sm:flex items-center gap-2 overflow-x-auto py-1 px-2">
                       <AnimatePresence mode="popLayout">
-                        {selectedVideos.slice(0, 5).map((video, idx) => {
+                        {selectedVideos.map((video, idx) => {
                           const id = getVideoId(video);
                           return (
                             <motion.div
@@ -364,7 +370,7 @@ const MultiSelectBar = ({
                               {/* Remove Button */}
                               <button
                                 onClick={() => onRemove(id || video.id)}
-                                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-error-500 text-white text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-error-600"
+                                className="tap-target-expand absolute -top-1 -right-1 w-5 h-5 rounded-full bg-error-500 text-white text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-error-600"
                               >
                                 ×
                               </button>
@@ -372,20 +378,15 @@ const MultiSelectBar = ({
                           );
                         })}
                       </AnimatePresence>
-                      {count > 5 && (
-                        <span className="text-dark-400 text-sm flex-shrink-0">
-                          +{count - 5} more
-                        </span>
-                      )}
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-none justify-end">
                       {/* Duration Toggle Button */}
                       <motion.button
                         onClick={() => setShowDurationPicker(!showDurationPicker)}
                         className={`
-                          hidden sm:flex items-center gap-2 px-4 py-2 rounded-xl
+                          flex flex-none items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-xl
                           border transition-all
                           ${
                             showDurationPicker
@@ -400,6 +401,8 @@ const MultiSelectBar = ({
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.98 }}
                         title="Click to change summary output duration"
+                        aria-label="Summary length"
+                        aria-expanded={showDurationPicker}
                       >
                         <span className="text-lg">
                           {validationStatus === 'too_short'
@@ -408,8 +411,14 @@ const MultiSelectBar = ({
                             ? '❌'
                             : '⏱️'}
                         </span>
-                        <span className="text-sm font-medium">
-                          {getDurationLabel()}
+                        {/* Phones get the short form so the length choice always fits beside Summarize. */}
+                        <span className="text-sm font-medium whitespace-nowrap">
+                          {validationStatus === 'valid' && duration ? (
+                            <>
+                              <span className="sm:hidden">{duration} min</span>
+                              <span className="hidden sm:inline">{getDurationLabel()}</span>
+                            </>
+                          ) : getDurationLabel()}
                         </span>
                         <motion.svg
                           className="w-4 h-4"
@@ -430,11 +439,12 @@ const MultiSelectBar = ({
                       {/* Clear Button */}
                       <motion.button
                         onClick={onClear}
-                        className="p-2 rounded-xl bg-dark-800 border border-dark-600 text-dark-400 hover:text-white hover:border-dark-500 transition-colors"
+                        className="hidden sm:block p-2 rounded-xl bg-dark-800 border border-dark-600 text-dark-400 hover:text-white hover:border-dark-500 transition-colors"
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
                         disabled={isLoading}
                         title="Clear selection"
+                        aria-label="Clear selection"
                       >
                         <svg
                           className="w-5 h-5"
@@ -458,7 +468,8 @@ const MultiSelectBar = ({
                         title={getButtonTooltip()}
                         data-testid="multiselectbar-submit-btn"
                         className={`
-                          flex items-center gap-2 px-6 py-3 rounded-xl font-semibold
+                          flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-xl font-semibold
+                          whitespace-nowrap min-w-0 flex-1 sm:flex-none
                           transition-all duration-300
                           ${
                             canMerge
@@ -485,7 +496,7 @@ const MultiSelectBar = ({
                           </>
                         ) : (
                           <>
-                            <span>🚀</span>
+                            <span className="hidden sm:inline" aria-hidden="true">🚀</span>
                             <span>
                               {count === 1 ? 'Summarize' : `Merge ${count} Videos`}
                             </span>

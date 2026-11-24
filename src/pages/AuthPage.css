@@ -97,7 +97,7 @@
 
 .auth-subheading {
   font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.6);
   margin: 0 0 28px;
 }
 
@@ -128,7 +128,7 @@
 
 .auth-optional {
   font-weight: 400;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .auth-label-row {
@@ -159,7 +159,7 @@
 .auth-input-icon {
   position: absolute;
   left: 14px;
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.6);
   pointer-events: none;
   flex-shrink: 0;
 }
@@ -183,7 +183,7 @@
 }
 
 .auth-input-wrap input::placeholder {
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .auth-input-wrap input:focus {
@@ -219,7 +219,7 @@
   justify-content: center;
   background: none;
   border: none;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   padding: 4px;
   border-radius: 6px;
@@ -331,7 +331,7 @@
   text-align: center;
   margin-top: 24px;
   font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .auth-link {

@@ -25,14 +25,14 @@ const Footer = () => {
           <div style={styles.linksGroup}>
             <div style={styles.linkCol}>
               <h4 style={styles.linkTitle}>Product</h4>
-              <button style={styles.linkBtn} onClick={() => navigate('/search-by-title')}>Search Videos</button>
-              <button style={styles.linkBtn} onClick={() => navigate('/transcript-viewer')}>Transcripts</button>
-              <button style={styles.linkBtn} onClick={() => navigate('/suggested-podcasts')}>Suggestions</button>
+              <button className="tap-target" style={styles.linkBtn} onClick={() => navigate('/search-by-title')}>Search Videos</button>
+              <button className="tap-target" style={styles.linkBtn} onClick={() => navigate('/transcript-viewer')}>Transcripts</button>
+              <button className="tap-target" style={styles.linkBtn} onClick={() => navigate('/suggested-podcasts')}>Suggestions</button>
             </div>
             <div style={styles.linkCol}>
               <h4 style={styles.linkTitle}>Company</h4>
-              <button style={styles.linkBtn} onClick={() => navigate('/about')}>About</button>
-              <button style={styles.linkBtn} onClick={() => navigate('/contact')}>Contact</button>
+              <button className="tap-target" style={styles.linkBtn} onClick={() => navigate('/about')}>About</button>
+              <button className="tap-target" style={styles.linkBtn} onClick={() => navigate('/contact')}>Contact</button>
             </div>
           </div>
         </div>
@@ -92,7 +92,7 @@ const styles = {
   tagline: {
     fontSize: '13.5px',
     lineHeight: 1.6,
-    color: 'rgba(255, 255, 255, 0.35)',
+    color: 'rgba(255, 255, 255, 0.6)',
     margin: 0,
   },
   linksGroup: {
@@ -115,7 +115,7 @@ const styles = {
   linkBtn: {
     background: 'none',
     border: 'none',
-    color: 'rgba(255, 255, 255, 0.4)',
+    color: 'rgba(255, 255, 255, 0.6)',
     fontSize: '13.5px',
     cursor: 'pointer',
     padding: '3px 0',
@@ -135,11 +135,11 @@ const styles = {
   },
   copyright: {
     fontSize: '12.5px',
-    color: 'rgba(255, 255, 255, 0.25)',
+    color: 'rgba(255, 255, 255, 0.6)',
   },
   version: {
     fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.2)',
+    color: 'rgba(255, 255, 255, 0.6)',
     padding: '3px 8px',
     background: 'rgba(255, 255, 255, 0.04)',
     borderRadius: '6px',

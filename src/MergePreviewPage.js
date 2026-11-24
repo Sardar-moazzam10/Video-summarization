@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE_URL, API, authenticatedFetch } from './config/api.js';
 import DurationSelector from './components/merge/DurationSelector.jsx';
+import { MAX_SOURCE_VIDEOS as MAX_VIDEOS } from './utils/sourceSelection.js';
 
 /**
  * MergePreviewPage — confirmation + configuration gate for POST /api/v1/merge.
@@ -33,10 +34,6 @@ const HIGHLIGHT_LENGTHS = [
   { value: 1200, label: '20 min' },
   { value: 1800, label: '30 min' },
 ];
-
-
-// MergeJobCreate declares video_ids with max_length=10.
-const MAX_VIDEOS = 10;
 
 /** Shared pill control — used for Style and Highlight length. */
 const Pill = ({ selected, disabled, onClick, children }) => (
@@ -238,9 +235,9 @@ const MergePreviewPage = () => {
     }
   };
 
-  // pt-28 (112px) clears the fixed 56px navbar (Navbar.css) plus breathing room.
+  // --page-top: 112px under the public top bar, small inside the app shell.
   const pageClasses =
-    'min-h-screen bg-surface-base px-5 pb-16 pt-28 text-white';
+    'min-h-screen bg-surface-base px-5 pb-16 pt-[var(--page-top,7rem)] text-white';
 
   if (sentVideoIds.length === 0) {
     return (
@@ -248,15 +245,24 @@ const MergePreviewPage = () => {
         <div className="mx-auto max-w-md text-center">
           <h1 className="mb-3 text-2xl font-bold">Merge Configuration</h1>
           <p className="mb-6 text-sm text-dark-400">
-            No videos selected. Go back to the search page and add at least one video.
+            No videos selected. Search for a video and add at least one to start a merge.
           </p>
-          <button
-            type="button"
-            onClick={handleBack}
-            className="rounded-xl border border-dark-700 bg-dark-800/50 px-6 py-3 text-sm font-semibold text-dark-200 transition-colors hover:bg-dark-800"
-          >
-            ← Back
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/search-by-title')}
+              className="rounded-xl bg-brand-500 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-600"
+            >
+              Search videos
+            </button>
+            <button
+              type="button"
+              onClick={handleBack}
+              className="rounded-xl border border-dark-700 bg-dark-800/50 px-6 py-3 text-sm font-semibold text-dark-200 transition-colors hover:bg-dark-800"
+            >
+              ← Back
+            </button>
+          </div>
         </div>
       </div>
     );

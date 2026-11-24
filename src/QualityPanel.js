@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
@@ -67,8 +67,11 @@ function DetailList({ title, items }) {
   );
 }
 
-export default function QualityPanel({ mergeId, delay = 0.18 }) {
+export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
   const [data, setData] = useState(null);
+  // Lets a parent (the result page's "at a glance" card) reuse these scores without refetching.
+  const onDataRef = useRef(onData);
+  onDataRef.current = onData;
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
@@ -99,7 +102,7 @@ export default function QualityPanel({ mergeId, delay = 0.18 }) {
     let alive = true;
     setLoading(true);
     fetchScores(false)
-      .then((d) => { if (alive) { setData(d); setError(''); } })
+      .then((d) => { if (alive) { setData(d); setError(''); onDataRef.current?.(d); } })
       .catch((e) => { if (alive) setError(e.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -114,13 +117,16 @@ export default function QualityPanel({ mergeId, delay = 0.18 }) {
             if (d) {
               setData(d);
               setError('');
+              onDataRef.current?.(d);
             }
           })
           .catch(() => {});
       }, 3000);
       return () => clearTimeout(timer);
     }
-  }, [data?.evaluation_state, fetchScores]);
+  // Depends on `data` itself: while the state stays "running" each poll still yields a new
+  // object, which re-arms the timer. Depending on the state string polled only once.
+  }, [data, fetchScores]);
 
   // Optional detailed scores on button click
   const runDetailed = async () => {
@@ -129,6 +135,7 @@ export default function QualityPanel({ mergeId, delay = 0.18 }) {
     try {
       const d = await fetchScores(true);
       setData(d);
+      onDataRef.current?.(d);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -241,7 +248,7 @@ const dialStyles = {
   ringBox: { position: 'relative', width: 90, height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center' },
   value: { position: 'absolute', fontSize: 20, fontWeight: 800 },
   label: { marginTop: 8, fontSize: 14, fontWeight: 700, color: '#fff' },
-  sub: { fontSize: 11, color: 'rgba(255,255,255,0.45)', textAlign: 'center' },
+  sub: { fontSize: 11, color: 'rgba(255,255,255,0.6)', textAlign: 'center' },
 };
 
 const panelStyles = {
@@ -255,18 +262,18 @@ const panelStyles = {
     marginLeft: 'auto', fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.6)',
     background: 'rgba(255,255,255,0.06)', padding: '3px 8px', borderRadius: 20,
   },
-  intro: { fontSize: 12.5, color: 'rgba(255,255,255,0.5)', margin: '0 0 16px', lineHeight: 1.5 },
+  intro: { fontSize: 12.5, color: 'rgba(255,255,255,0.6)', margin: '0 0 16px', lineHeight: 1.5 },
   dials: { display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' },
   verdicts: { marginTop: 16 },
   verdict: { fontSize: 12.5, color: 'rgba(255,255,255,0.7)', margin: '4px 0', lineHeight: 1.45 },
   details: { marginTop: 8, borderTop: '1px solid rgba(255,255,255,0.07)', paddingTop: 8 },
   detailTitle: { fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.75)' },
   detailUl: { margin: '4px 0 0', paddingLeft: 18 },
-  detailLi: { fontSize: 12, color: 'rgba(255,255,255,0.55)', margin: '2px 0', lineHeight: 1.4 },
+  detailLi: { fontSize: 12, color: 'rgba(255,255,255,0.6)', margin: '2px 0', lineHeight: 1.4 },
   button: {
     marginTop: 18, width: '100%', padding: '11px 16px', borderRadius: 10, border: 'none',
     background: 'linear-gradient(135deg, #478BE0, #a855f7)', color: '#fff',
     fontSize: 13.5, fontWeight: 600,
   },
-  muted: { fontSize: 13, color: 'rgba(255,255,255,0.5)', margin: 0 },
+  muted: { fontSize: 13, color: 'rgba(255,255,255,0.6)', margin: 0 },
 };

@@ -71,7 +71,7 @@
 
 .contact-subtitle {
   font-size: 14px;
-  color: rgba(255,255,255,0.45);
+  color: rgba(255,255,255,0.6);
   margin: 0;
 }
 
@@ -99,7 +99,7 @@
 .contact-label {
   font-size: 13px;
   font-weight: 500;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.6);
 }
 
 .contact-input-wrap {
@@ -111,7 +111,7 @@
 .contact-input-wrap svg {
   position: absolute;
   left: 14px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.6);
   pointer-events: none;
 }
 
@@ -138,7 +138,7 @@
 
 .contact-form input::placeholder,
 .contact-form textarea::placeholder {
-  color: rgba(255,255,255,0.25);
+  color: rgba(255,255,255,0.6);
 }
 
 .contact-form input:focus,

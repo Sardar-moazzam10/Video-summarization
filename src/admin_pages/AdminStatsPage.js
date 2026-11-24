@@ -35,10 +35,10 @@ const StatCard = ({ label, value, sub, color, icon }) => (
   >
     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
       <span style={{ color, opacity: 0.9 }}>{icon}</span>
-      <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>
+      <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>
     </div>
     <span style={{ fontSize: '2.2rem', fontWeight: 700, color: '#fff', lineHeight: 1 }}>{value ?? '—'}</span>
-    {sub && <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.35)' }}>{sub}</span>}
+    {sub && <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.6)' }}>{sub}</span>}
   </motion.div>
 );
 
@@ -97,13 +97,13 @@ const AdminStatsPage = () => {
         </aside>
 
         {/* Main */}
-        <main className="admin-main">
+        <div className="admin-main">
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
             <h1 className="admin-heading">Platform Stats</h1>
             <p className="admin-subheading">Overview of platform activity — individual user data is private</p>
 
             {loading && (
-              <div style={{ color: 'rgba(255,255,255,0.4)', padding: '40px 0', textAlign: 'center' }}>Loading stats...</div>
+              <div style={{ color: 'rgba(255,255,255,0.6)', padding: '40px 0', textAlign: 'center' }}>Loading stats...</div>
             )}
 
             {error && (
@@ -114,7 +114,7 @@ const AdminStatsPage = () => {
               <>
                 {/* Users section */}
                 <div style={{ marginBottom: '32px' }}>
-                  <h2 style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '16px' }}>
+                  <h2 style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '16px' }}>
                     Users
                   </h2>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px' }}>
@@ -162,7 +162,7 @@ const AdminStatsPage = () => {
 
                 {/* Activity section */}
                 <div>
-                  <h2 style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '16px' }}>
+                  <h2 style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '16px' }}>
                     Platform Activity (All Time)
                   </h2>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px' }}>
@@ -205,7 +205,7 @@ const AdminStatsPage = () => {
                   background: 'rgba(96,165,250,0.06)',
                   border: '1px solid rgba(96,165,250,0.15)',
                   borderRadius: '12px',
-                  fontSize: '13px', color: 'rgba(255,255,255,0.45)',
+                  fontSize: '13px', color: 'rgba(255,255,255,0.6)',
                   display: 'flex', alignItems: 'center', gap: '10px'
                 }}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="2">
@@ -216,7 +216,7 @@ const AdminStatsPage = () => {
               </>
             )}
           </motion.div>
-        </main>
+        </div>
       </div>
     </div>
   );

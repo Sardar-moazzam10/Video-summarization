@@ -29,7 +29,7 @@ const KNOWLEDGE_BASE = {
   // ── GETTING STARTED ───────────────────────────────
   "How do I get started?": {
     answer:
-      "Here is the step-by-step new user flow:\n\n**1. Create an account** → go to /signup, fill in name, email, username, password\n**2. Verify your email** → check inbox for the 6-digit code → enter it at /verify-code\n**3. Log in** → /login → you land on the Search page\n**4. Find videos** → use Search (type a title) or Discover (pick a topic)\n**5. Select 1–10 videos** → click any video card to select it\n**6. Choose output duration** → 5, 10, 15, or 20 minutes\n**7. Click Summarize** → processing begins automatically\n**8. Get results** → video, audio, summary, chapters, and downloads appear when done",
+      "Here is the step-by-step new user flow:\n\n**1. Create an account** → go to /signup, fill in name, email, username, password\n**2. Verify your email** → check inbox for the 6-digit code → enter it at /verify-code\n**3. Log in** → /login → you land on the Search page\n**4. Find videos** → use Search (type a title) or Discover (pick a topic)\n**5. Select 1–5 videos** → click any video card to select it\n**6. Choose output duration** → 5, 10, 15, or 20 minutes\n**7. Click Summarize** → processing begins automatically\n**8. Get results** → video, audio, summary, chapters, and downloads appear when done",
     followUps: [
       "How do I find videos?",
       "What output durations are available?",
@@ -40,7 +40,7 @@ const KNOWLEDGE_BASE = {
   // ── FINDING VIDEOS ────────────────────────────────
   "How do I find videos?": {
     answer:
-      "There are two ways to find YouTube videos on VidFusion:\n\n**Search (Navbar → Search)**\nType any YouTube search query — e.g. \"Lex Fridman podcast AI\" — and results appear as cards. Click any card to select it.\n\n**Discover (Navbar → Discover)**\nChoose from topic pills: Technology, Health, Business, Sports, Science, Gaming, Motivation, and more. VidFusion fetches the top YouTube videos for that topic automatically.\n\nBoth paths lead to the same selection flow: pick 1–10 videos, choose duration, click Summarize.",
+      "There are two ways to find YouTube videos on VidFusion:\n\n**Search (Navbar → Search)**\nType any YouTube search query — e.g. \"Lex Fridman podcast AI\" — and results appear as cards. Click any card to select it.\n\n**Discover (Navbar → Discover)**\nChoose from topic pills: Technology, Health, Business, Sports, Science, Gaming, Motivation, and more. VidFusion fetches the top YouTube videos for that topic automatically.\n\nBoth paths lead to the same selection flow: pick 1–5 videos, choose duration, click Summarize.",
     followUps: [
       "What output durations are available?",
       "When should I select multiple videos?",
@@ -50,7 +50,7 @@ const KNOWLEDGE_BASE = {
 
   "When should I select multiple videos?": {
     answer:
-      "Select multiple videos when:\n\n• You found 3–4 podcasts on the same topic and want **one unified summary** instead of watching all of them\n• You want to **compare two speakers' perspectives** — the fusion engine merges and deduplicates their content\n• A series has multiple parts — summarize all parts together\n• You want a **topic overview** from several sources at once\n\nVidFusion can handle up to 10 videos at once. The fusion engine identifies overlapping topics and builds a single coherent narrative.",
+      "Select multiple videos when:\n\n• You found 3–4 podcasts on the same topic and want **one unified summary** instead of watching all of them\n• You want to **compare two speakers' perspectives** — the fusion engine merges and deduplicates their content\n• A series has multiple parts — summarize all parts together\n• You want a **topic overview** from several sources at once\n\nVidFusion can combine up to 5 videos at once. The fusion engine identifies overlapping topics and builds a single coherent narrative.",
     followUps: [
       "What output durations are available?",
       "How does the processing work?",

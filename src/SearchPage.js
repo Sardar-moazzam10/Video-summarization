@@ -1,3 +1,4 @@
+import useDialogA11y from './utils/useDialogA11y.js';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -8,6 +9,9 @@ import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
 import './Background.css';
 import { API_BASE_URL } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
+import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
+import { useToast } from './context/ToastContext.jsx';
+import { clearSession } from './utils/session.js';
 
 const EXAMPLE_QUERIES = [
   'Lex Fridman Podcast',
@@ -35,7 +39,7 @@ const SearchPage = () => {
   const [selectedForMerge, setSelectedForMerge] = useState(() => {
     try {
       const saved = sessionStorage.getItem('selectedForMerge');
-      return saved ? JSON.parse(saved) : [];
+      return saved ? capSources(JSON.parse(saved)) : [];
     } catch {
       return [];
     }
@@ -55,16 +59,24 @@ const SearchPage = () => {
   const [licenseFilter, setLicenseFilter] = useState('any');
   const [preflightData, setPreflightData] = useState(null);
   const [showPreflightModal, setShowPreflightModal] = useState(false);
+  const preflightRef = useDialogA11y(showPreflightModal, () => setShowPreflightModal(false));
   const [pendingDuration, setPendingDuration] = useState(null);
   const [isPreflighting, setIsPreflighting] = useState(false);
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   const username = JSON.parse(localStorage.getItem('user'))?.username;
   const token = localStorage.getItem('access_token') || '';
 
   useEffect(() => {
-    const storedVideos = JSON.parse(localStorage.getItem('searchedVideos'));
-    if (storedVideos) setVideos(storedVideos);
+    // Same lifetime as the query and selection (this tab), so the three can't drift apart.
+    localStorage.removeItem('searchedVideos');
+    try {
+      const storedVideos = JSON.parse(sessionStorage.getItem('searchedVideos'));
+      if (Array.isArray(storedVideos)) setVideos(storedVideos);
+    } catch {
+      sessionStorage.removeItem('searchedVideos');
+    }
   }, []);
 
   const handleSearch = useCallback(async (query, selectedLicense = licenseFilter) => {
@@ -84,7 +96,11 @@ const SearchPage = () => {
         includeRights: true,
       });
       setVideos(fetchedVideos);
-      localStorage.setItem('searchedVideos', JSON.stringify(fetchedVideos));
+      try {
+        sessionStorage.setItem('searchedVideos', JSON.stringify(fetchedVideos));
+      } catch {
+        // Over quota: the results still show, they just won't survive a reload.
+      }
       setNoResults(fetchedVideos.length === 0);
 
       if (username && query) {
@@ -104,9 +120,9 @@ const SearchPage = () => {
   }, [username, token]);
 
   const handleToggleSelectForMerge = (videoId) => {
-    setSelectedForMerge((prev) =>
-      prev.includes(videoId) ? prev.filter((id) => id !== videoId) : [...prev, videoId]
-    );
+    const { selection, blocked } = toggleSource(selectedForMerge, videoId);
+    if (blocked) showToast(SOURCE_LIMIT_MESSAGE, 'info');
+    else setSelectedForMerge(selection);
   };
 
   const getSelectedVideoObjects = () =>
@@ -130,9 +146,7 @@ const SearchPage = () => {
         )),
       });
       if (res.status === 401) {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('user');
-        localStorage.removeItem('refresh_token');
+        clearSession();
         navigate('/login', { state: { sessionExpired: true } });
         return;
       }
@@ -171,9 +185,7 @@ const SearchPage = () => {
         });
 
         if (pfRes.status === 401) {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('user');
-          localStorage.removeItem('refresh_token');
+          clearSession();
           navigate('/login', { state: { sessionExpired: true } });
           return;
         }
@@ -222,7 +234,7 @@ const SearchPage = () => {
   return (
     <div className="min-h-screen text-white" style={{ background: '#000212' }}>
       {/* Header */}
-      <motion.div className="pt-24 pb-8 px-4"
+      <motion.div className="pt-[var(--page-top,6rem)] pb-8 px-4"
         initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
         <div className="max-w-3xl mx-auto text-center">
           <motion.div
@@ -243,7 +255,7 @@ const SearchPage = () => {
           </motion.h1>
           <motion.p
             className="text-lg max-w-xl mx-auto"
-            style={{ color: 'rgba(255,255,255,0.4)' }}
+            style={{ color: 'rgba(255,255,255,0.6)' }}
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }}
           >
             Find YouTube videos, select multiple sources, and get an AI-powered unified summary.
@@ -255,7 +267,7 @@ const SearchPage = () => {
       <motion.div className="px-4 pb-8"
         initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
         <div className="max-w-2xl mx-auto" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <SearchBar onSearch={(q) => handleSearch(q, licenseFilter)} />
+          <SearchBar initialQuery={searchQuery} onSearch={(q) => handleSearch(q, licenseFilter)} />
 
           {/* License Filter Toggle */}
           <div className="flex items-center justify-between px-1 text-xs">
@@ -302,11 +314,12 @@ const SearchPage = () => {
             border: '1px solid rgba(71,139,224,0.1)',
             borderRadius: 12,
           }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'rgba(255,255,255,0.45)' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>
               <span>📌</span>
               <span>Searches YouTube by <strong style={{ color: 'rgba(255,255,255,0.65)', fontWeight: 600 }}>video title or topic</strong> — returns full video list</span>
             </span>
             <button
+              className="tap-target"
               onClick={() => navigate('/search-by-keywords')}
               style={{
                 background: 'none', border: 'none', padding: 0, cursor: 'pointer',
@@ -322,7 +335,7 @@ const SearchPage = () => {
           {/* Example query chips — visible only before any search */}
           {videos.length === 0 && !isLoading && (
             <div>
-              <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.25)', marginBottom: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+              <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', marginBottom: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
                 Popular searches
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -335,7 +348,7 @@ const SearchPage = () => {
                       background: 'rgba(255,255,255,0.03)',
                       border: '1px solid rgba(255,255,255,0.08)',
                       borderRadius: 9999,
-                      color: 'rgba(255,255,255,0.5)',
+                      color: 'rgba(255,255,255,0.6)',
                       fontSize: 12.5,
                       fontWeight: 500,
                       cursor: 'pointer',
@@ -383,7 +396,7 @@ const SearchPage = () => {
             }}>
               <span style={{ color: '#f87171', fontSize: 13.5, fontWeight: 500 }}>{errorMsg}</span>
               <button onClick={() => setErrorMsg('')}
-                style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>
+                style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>
                 ×
               </button>
             </div>
@@ -403,13 +416,13 @@ const SearchPage = () => {
           <motion.div className="text-center py-20" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}>
             <div className="text-6xl mb-4">🔍</div>
             <h2 className="text-2xl font-bold mb-2" style={{ color: 'rgba(255,255,255,0.7)' }}>No Videos Found</h2>
-            <p style={{ color: 'rgba(255,255,255,0.35)' }}>Try different keywords or search another topic!</p>
+            <p style={{ color: 'rgba(255,255,255,0.6)' }}>Try different keywords or search another topic!</p>
           </motion.div>
         ) : videos.length > 0 ? (
           <>
             {/* Results count */}
             <motion.div className="max-w-6xl mx-auto mb-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.3)', fontWeight: 500 }}>
+              <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
                 {videos.length} video{videos.length !== 1 ? 's' : ''} found — click to select, then summarize
               </p>
             </motion.div>
@@ -444,13 +457,13 @@ const SearchPage = () => {
                         <p style={{ margin: 0, fontWeight: 600, color: '#fff', fontSize: 14 }}>
                           {selectedForMerge.length} video{selectedForMerge.length > 1 ? 's' : ''} selected
                         </p>
-                        <p style={{ margin: 0, fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>
+                        <p style={{ margin: 0, fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>
                           Click any video card to add or remove
                         </p>
                       </div>
                     </div>
-                    <button onClick={handleClearSelection}
-                      style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+                    <button onClick={handleClearSelection} className="tap-target"
+                      style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
                       Clear all
                     </button>
                   </div>
@@ -482,7 +495,7 @@ const SearchPage = () => {
                   </div>
                   <div>
                     <p style={{ margin: '0 0 3px', fontSize: 14, fontWeight: 600, color: 'rgba(255,255,255,0.7)' }}>{s.title}</p>
-                    <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.32)', lineHeight: 1.5 }}>{s.desc}</p>
+                    <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.6)', lineHeight: 1.5 }}>{s.desc}</p>
                   </div>
                 </div>
               ))}
@@ -509,6 +522,11 @@ const SearchPage = () => {
             exit={{ opacity: 0 }}
           >
             <motion.div
+              ref={preflightRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Transcript preflight check"
+              tabIndex={-1}
               data-testid="preflight-failure-modal"
               className="w-full max-w-lg bg-dark-900 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-5"
               initial={{ scale: 0.95, opacity: 0 }}
