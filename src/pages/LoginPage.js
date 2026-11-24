@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import './AuthPage.css';
+import AuthLogo from './AuthLogo.js';
 import { API_BASE_URL } from '../config/api.js';
 import { extractErrorMessage } from '../utils/apiError.js';
 
@@ -88,10 +89,8 @@ const LoginPage = () => {
       <motion.div className="auth-card"
         initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
 
-        <div className="auth-logo" onClick={() => navigate('/')}>
-          <img src={`${process.env.PUBLIC_URL}/video_summarizer_icon.png`} alt="VidFusion" className="auth-logo-img" />
-          <span className="auth-logo-text">VidFusion</span>
-        </div>
+        <AuthLogo />
+
 
         <h1 className="auth-heading">Welcome back</h1>
         <p className="auth-subheading">Sign in to your account to continue</p>

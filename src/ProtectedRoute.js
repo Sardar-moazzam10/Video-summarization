@@ -1,37 +1,22 @@
-// src/ProtectedRoute.js
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { clearSession } from './utils/session.js';
-
-function isTokenExpired(token) {
-  if (!token) return true;
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return true;
-    const base64Url = parts[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    const { exp } = JSON.parse(jsonPayload);
-    // Expired if exp timestamp is in the past
-    return !exp || Date.now() >= exp * 1000;
-  } catch {
-    return true;
-  }
-}
+import { clearSession, currentUser } from './utils/session.js';
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
-  const user = JSON.parse(localStorage.getItem('user'));
-  const token = localStorage.getItem('access_token');
   const location = useLocation();
+  const user = currentUser();
 
-  if (!user || isTokenExpired(token)) {
+  if (!user) {
+    // "Expired" is only true for someone who had a session; a first-time visitor just needs to log in.
+    const hadSession = Boolean(localStorage.getItem('user') || localStorage.getItem('access_token'));
     clearSession();
-    return <Navigate to="/login" state={{ from: location.pathname, sessionExpired: true }} replace />;
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: `${location.pathname}${location.search}`, sessionExpired: hadSession }}
+        replace
+      />
+    );
   }
 
   if (!allowedRoles.includes(user.role)) {

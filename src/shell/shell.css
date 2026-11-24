@@ -157,8 +157,8 @@
    Pages were written to clear a floating top bar (90-110px of top padding). Inside the
    shell there is no top bar, so they read a smaller --page-top instead of leaving a
    dead band above the content. Public pages keep their original defaults. */
-.vfs-main { --page-top: 32px; }
-@media (max-width: 760px) { .vfs-main { --page-top: 20px; } }
+.vfs-main { --page-top: 32px; --page-gutter: 32px; }
+@media (max-width: 760px) { .vfs-main { --page-top: 20px; --page-gutter: 16px; } }
 /* No top bar to clear in the shell, so sticky panels on the result page pin to the top. */
 .vfs-main .rv { --rv-sticky-top: 0px; }
 

@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { resetPassword } from './authExtraApi.js';
 import EyeIcon from './EyeIcon.js';
 import './AuthPage.css';
+import AuthLogo from './AuthLogo.js';
 
 const ResetPasswordPage = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [message, setMessage] = useState('');
+  const [done, setDone] = useState(false);
   const [isError, setIsError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -42,6 +44,7 @@ const ResetPasswordPage = () => {
       setMessage(res.message || 'Password reset successfully!');
       if (res.success) {
         setIsError(false);
+        setDone(true);
         localStorage.removeItem('resetEmail');
         sessionStorage.removeItem('passwordResetToken');
         setTimeout(() => navigate('/login'), 2000);
@@ -56,6 +59,10 @@ const ResetPasswordPage = () => {
     }
   };
 
+  // This step needs the token issued when the code was verified; `done` keeps the
+  // success message on screen after that token is used up.
+  if (!done && !sessionStorage.getItem('passwordResetToken')) return <Navigate to="/forgot-password" replace />;
+
   return (
     <div className="auth-page">
       <div className="auth-bg-gradient" />
@@ -67,14 +74,9 @@ const ResetPasswordPage = () => {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
       >
-        <div className="auth-logo" onClick={() => navigate('/')}>
-          <img
-            src={`${process.env.PUBLIC_URL}/video_summarizer_icon.png`}
-            alt="VidFusion"
-            className="auth-logo-img"
-          />
-          <span className="auth-logo-text">VidFusion</span>
-        </div>
+
+        <AuthLogo />
+
 
         <h1 className="auth-heading">Set new password</h1>
         <p className="auth-subheading">Create a strong password for your account</p>

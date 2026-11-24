@@ -1,12 +1,12 @@
 /* Title search page. Prefixed vf-sr- so nothing else is affected; the hero itself reuses vf-kw-. */
-.vf-sr { min-height: 100vh; background: #000212; color: #fff; padding: var(--page-top, 6rem) 16px 0; }
+.vf-sr { min-height: 100vh; background: #000212; color: #fff; padding: var(--page-top, 6rem) 32px 0; }
 .vf-sr .vf-kw-hero { transition: margin 0.2s; }
 
 /* Once there are results the hero steps back so the videos start near the top. */
 .vf-sr--results .vf-kw-pill, .vf-sr--results .vf-kw-sub { display: none; }
 .vf-sr--results .vf-kw-hero h1 { margin: 0 0 14px; font-size: clamp(20px, 2.4vw, 26px); letter-spacing: -0.02em; text-align: left; }
 /* Same width as the results grid, so the search box, the count line and the cards share one left edge. */
-.vf-sr--results .vf-kw-hero { max-width: 72rem; margin-bottom: 18px; }
+.vf-sr--results .vf-kw-hero { margin-bottom: 18px; }
 .vf-sr--results .vf-kw-hero h1 { text-align: left; }
 
 .vf-sr-lic { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; color: rgba(255, 255, 255, 0.6); text-align: left; }
@@ -15,13 +15,13 @@
 .vf-sr-chip:hover { border-color: rgba(88, 173, 255, 0.55); color: #fff; }
 .vf-sr-chip[aria-pressed='true'] { background: rgba(71, 139, 224, 0.16); border-color: rgba(88, 173, 255, 0.6); color: #fff; }
 
-.vf-sr-steps { list-style: none; margin: 8px auto 0; padding: 0; max-width: 980px; display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vf-sr-steps { list-style: none; margin: 8px auto 0; padding: 0; max-width: 1176px; display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vf-sr-steps li { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: 18px; background: #0f1522; border: 1px solid rgba(255, 255, 255, 0.07); text-align: left; }
 .vf-sr-steps i { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-weight: 700; color: #fff; background: linear-gradient(135deg, #478be0, #8b5cf6); }
 .vf-sr-steps b { display: block; font-size: 14.5px; font-weight: 600; margin-bottom: 4px; }
 .vf-sr-steps span { font-size: 13px; line-height: 1.5; color: rgba(255, 255, 255, 0.6); }
 
-.vf-sr-skel { list-style: none; margin: 0 auto; padding: 0; max-width: 72rem; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.vf-sr-skel { list-style: none; margin: 0 auto; padding: 0; max-width: 1176px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .vf-sr-skel li { border-radius: 16px; overflow: hidden; background: #0f1522; border: 1px solid rgba(255, 255, 255, 0.07); }
 .vf-sr-skel div, .vf-sr-skel span { display: block; background: linear-gradient(100deg, rgba(255, 255, 255, 0.04) 30%, rgba(255, 255, 255, 0.11) 50%, rgba(255, 255, 255, 0.04) 70%); background-size: 220% 100%; animation: vf-sr-sh 1.5s linear infinite; }
 .vf-sr-skel div { aspect-ratio: 16 / 9; }
@@ -30,13 +30,21 @@
 @keyframes vf-sr-sh { to { background-position: -220% 0; } }
 
 /* The page already has side padding; cards line up with the count line and never push past the screen. */
-.vf-sr .vl-container { padding: 0; max-width: 72rem; }
+.vf-sr .vl-container { padding: 0; max-width: 1176px; }
 .vf-sr .vl-grid > * { min-width: 0; }
 @media (max-width: 640px) { .vf-sr .vl-grid { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 860px) { .vf-sr-steps { grid-template-columns: 1fr; max-width: 560px; } }
 @media (max-width: 560px) {
-  .vf-sr { padding-left: 12px; padding-right: 12px; }
+  .vf-sr { padding-left: 16px; padding-right: 16px; }
   .vf-sr-lic { flex-direction: column; align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { .vf-sr-skel div, .vf-sr-skel span { animation: none; } }
+
+/* Start screen: everything under the search box keeps the box's width. */
+.vf-sr .vf-recent, .vf-reco { max-width: 1176px; margin-left: auto; margin-right: auto; }
+.vf-reco { margin-top: 26px; }
+.vf-reco-why { font-size: 13px; color: rgba(255, 255, 255, 0.55); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vf-reco .vl-grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+@media (max-width: 640px) { .vf-reco .vl-grid { grid-template-columns: minmax(0, 1fr); } .vf-reco-why { display: none; } }
+.vf-sr-count { max-width: 1176px; }

@@ -2,6 +2,8 @@
  * API Configuration - Central source of truth
  */
 
+import { clearSession } from '../utils/session.js';
+
 // Backend API base URL
 export const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
@@ -21,9 +23,9 @@ export const authenticatedFetch = async (url, options = {}) => {
   });
 
   if (response.status === 401 && typeof window !== 'undefined') {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user');
-    localStorage.removeItem('refresh_token');
+    // Same clean-up as signing out, so the next person on this browser does not
+    // inherit search results or selections.
+    clearSession();
     if (!window.location.pathname.startsWith('/login')) {
       window.location.href = '/login?expired=1';
     }

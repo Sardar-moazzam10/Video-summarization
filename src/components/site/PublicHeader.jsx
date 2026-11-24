@@ -1,13 +1,13 @@
 import React from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { readStoredUser } from '../../shell/shellConfig.js';
+import { currentUser } from '../../utils/session.js';
 import './site.css';
 
 const LOGO = `${process.env.PUBLIC_URL}/video_summarizer_icon.png`;
 
-/** Top bar for pages outside the app: About and Contact for visitors, and the sign-in pages. */
+/** Top bar for visitors on About and Contact. */
 export default function PublicHeader() {
-  const signedIn = Boolean(readStoredUser());
+  const signedIn = Boolean(currentUser());
   return (
     <header className="vf-pub-head">
       <div className="vf-pub-in">
@@ -20,10 +20,7 @@ export default function PublicHeader() {
           {signedIn ? (
             <Link to="/search-by-title" className="vf-pub-btn vf-pub-btn--pri">Dashboard</Link>
           ) : (
-            <>
-              <Link to="/login" className="vf-pub-btn">Log in</Link>
-              <Link to="/signup" className="vf-pub-btn vf-pub-btn--pri">Get started</Link>
-            </>
+            <Link to="/signup" className="vf-pub-btn vf-pub-btn--pri">Get started</Link>
           )}
         </div>
       </div>

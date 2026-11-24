@@ -59,6 +59,8 @@
   gap: 10px;
   margin-bottom: 32px;
   cursor: pointer;
+  text-decoration: none;
+  width: fit-content;
 }
 
 .auth-logo-icon {
@@ -263,7 +265,7 @@
 .auth-submit {
   width: 100%;
   padding: 13px;
-  background: linear-gradient(135deg, #478BE0, #2F61A0);
+  background: linear-gradient(135deg, #478be0, #8b5cf6);
   color: #fff;
   border: none;
   border-radius: 12px;

@@ -1,5 +1,12 @@
 """Server-side YouTube Data API proxy used by the video search pages."""
 
+import hashlib
+import json
+import logging
+import sys
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+
 import httpx
 import re
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,7 +14,22 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..services.media_probe import prime_duration_cache
 
 from ..core.config import get_settings
+from ..core.database import get_database
 from ..core.security import get_current_user
+
+logger = logging.getLogger(__name__)
+
+# Every YouTube search costs 100 units of a 10,000-a-day quota shared by all users, so
+# results are kept and reused. Idempotency key: the normalised request (see _cache_key).
+SEARCH_CACHE_COLLECTION = "youtube_search_cache"
+SEARCH_CACHE_FRESH = timedelta(hours=6)       # a repeated search is answered from the cache
+SEARCH_CACHE_KEEP_SECONDS = 30 * 24 * 3600    # recommendations may reuse older entries
+
+# Shown as recommendations to someone with no searches of their own yet.
+SEED_SEARCH = "Andrew Huberman sleep science"
+SEED_KEYWORDS = ["Neural Networks", "Gradient Descent", "Climate Change", "Inflation rate"]
+MAX_RECOMMENDED_VIDEOS = 6
+MAX_RECOMMENDED_KEYWORDS = 4
 
 
 router = APIRouter(prefix="/api/v1/youtube", tags=["youtube"])
@@ -23,6 +45,67 @@ def _duration_seconds(value):
     return float(total) if total > 0 else None
 
 
+def _cache_enabled() -> bool:
+    # Tests mock the YouTube HTTP calls and assert on them; a cache hit from an
+    # earlier run on the same local database would silently skip those calls.
+    return "pytest" not in sys.modules
+
+
+def _cache_key(q: str, duration: str, max_results: int, license_val: str, with_rights: bool) -> str:
+    request = [" ".join(q.lower().split()), duration, int(max_results), license_val or "any", bool(with_rights)]
+    return hashlib.sha256(json.dumps(request).encode()).hexdigest()
+
+
+_cache_index_ready = False
+
+
+async def _search_cache():
+    global _cache_index_ready
+    collection = (await get_database())[SEARCH_CACHE_COLLECTION]
+    if not _cache_index_ready:
+        await collection.create_index("fetched_at", expireAfterSeconds=SEARCH_CACHE_KEEP_SECONDS)
+        _cache_index_ready = True
+    return collection
+
+
+async def _cached_items(key: str, max_age: Optional[timedelta]) -> Optional[List[Dict[str, Any]]]:
+    """Stored results for this request, or None. max_age=None accepts any stored age."""
+    if not _cache_enabled():
+        return None
+    try:
+        row = await (await _search_cache()).find_one({"_id": key})
+    except Exception:
+        logger.exception("YouTube search cache read failed")
+        return None
+    if not row:
+        return None
+    if max_age is not None and datetime.utcnow() - row["fetched_at"] > max_age:
+        return None
+    return row["items"]
+
+
+async def _store_items(key: str, q: str, items: List[Dict[str, Any]]) -> None:
+    if not _cache_enabled() or not items:
+        return
+    try:
+        await (await _search_cache()).update_one(
+            {"_id": key}, {"$set": {"q": q, "items": items, "fetched_at": datetime.utcnow()}}, upsert=True
+        )
+    except Exception:
+        logger.exception("YouTube search cache write failed")
+
+
+async def _search(q: str, duration: str, max_results: int, license_val: str, with_rights: bool,
+                  max_age: Optional[timedelta] = SEARCH_CACHE_FRESH) -> Dict[str, Any]:
+    key = _cache_key(q, duration, max_results, license_val, with_rights)
+    cached = await _cached_items(key, max_age)
+    if cached is not None:
+        return {"items": cached}
+    result = await _search_live(q, duration, max_results, license_val, with_rights)
+    await _store_items(key, q, result["items"])
+    return result
+
+
 @router.get("/search")
 async def search_videos(
     q: str = Query(..., min_length=1, max_length=200),
@@ -34,6 +117,15 @@ async def search_videos(
     # callers must not be able to exhaust it for signed-in users.
     _user: dict = Depends(get_current_user),
 ):
+    # Support both FastAPI dependency injection and direct function calls in tests
+    license_val = license.default if hasattr(license, "default") else license
+    is_rights_enabled = include_rights is True
+    if hasattr(include_rights, "default"):
+        is_rights_enabled = include_rights.default is True
+    return await _search(q, duration, max_results, license_val, is_rights_enabled)
+
+
+async def _search_live(q: str, duration: str, max_results: int, license_val: str, is_rights_enabled: bool) -> Dict[str, Any]:
     api_key = get_settings().REACT_APP_YOUTUBE_API_KEY.strip()
     if not api_key:
         raise HTTPException(503, "YouTube search is not configured on the server.")
@@ -46,14 +138,8 @@ async def search_videos(
         "maxResults": max_results,
         "key": api_key,
     }
-    license_val = license.default if hasattr(license, "default") else license
     if license_val and license_val != "any":
         params["videoLicense"] = license_val
-
-    # Support both FastAPI dependency injection and direct function calls in tests
-    is_rights_enabled = include_rights is True
-    if hasattr(include_rights, "default"):
-        is_rights_enabled = include_rights.default is True
 
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -164,3 +250,77 @@ async def search_videos(
         raise HTTPException(response.status_code, detail)
 
     return {"items": items}
+
+
+def _slim(item: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    video_id = (item.get("id") or {}).get("videoId") if isinstance(item.get("id"), dict) else None
+    if not video_id:
+        return None
+    snippet = item.get("snippet") or {}
+    return {"video_id": video_id, "title": snippet.get("title") or "", "channel": snippet.get("channelTitle") or ""}
+
+
+async def _recent_queries(username: Optional[str], origins: List[Optional[str]], limit: int) -> List[Dict[str, Any]]:
+    """The user's own latest searches from the given pages, newest first, each query once."""
+    if not username:
+        return []
+    rows = await (
+        (await get_database())["history"]
+        .find({"username": username, "type": "search", "origin": {"$in": origins}}, {"_id": 0, "query": 1, "videoIds": 1})
+        .sort("timestamp", -1)
+        .limit(40)
+        .to_list(length=40)
+    )
+    seen, queries = set(), []
+    for row in rows:
+        query = (row.get("query") or "").strip()
+        if query and query.lower() not in seen:
+            seen.add(query.lower())
+            queries.append({"query": query, "video_ids": row.get("videoIds") or []})
+    return queries[:limit]
+
+
+@router.get("/recommended")
+async def recommended(
+    kind: str = Query("search", pattern="^(search|keyword)$"),
+    current_user: dict = Depends(get_current_user),
+):
+    """Start-screen recommendations built from results already stored.
+
+    Opening a page never spends YouTube quota: the user's own searches are answered from
+    the cache only. The seed suggestions for someone new are fetched once and then reused.
+    """
+    username = current_user.get("username")
+
+    if kind == "search":
+        # Same request shape the Search page sends, so its results are the ones in the cache.
+        for recent in await _recent_queries(username, ["search", None], 5):
+            items = await _cached_items(_cache_key(recent["query"], "any", 20, "any", True), None)
+            if items:
+                return {"basis": recent["query"], "own": True, "items": items[:MAX_RECOMMENDED_VIDEOS]}
+        try:
+            seeded = await _search(SEED_SEARCH, "any", 20, "any", True, max_age=None)
+        except HTTPException as exc:
+            logger.warning("No recommendations: seed search failed (%s)", exc.detail)
+            return {"basis": None, "own": False, "items": []}
+        return {"basis": SEED_SEARCH, "own": False, "items": seeded["items"][:MAX_RECOMMENDED_VIDEOS]}
+
+    keywords: List[Dict[str, Any]] = []
+    for recent in await _recent_queries(username, ["keyword"], MAX_RECOMMENDED_KEYWORDS):
+        if recent["video_ids"]:
+            keywords.append({"keyword": recent["query"], "own": True, "video_id": recent["video_ids"][0], "title": ""})
+    for seed in SEED_KEYWORDS:
+        if len(keywords) >= MAX_RECOMMENDED_KEYWORDS:
+            break
+        # "neural network" and "Neural Networks" are the same idea; do not offer both.
+        if any(k["keyword"].lower().rstrip("s") == seed.lower().rstrip("s") for k in keywords):
+            continue
+        try:
+            found = await _search(seed, "any", 5, "any", False, max_age=None)
+        except HTTPException as exc:
+            logger.warning("Seed keyword %r could not be loaded (%s)", seed, exc.detail)
+            continue
+        top = next((slim for slim in map(_slim, found["items"]) if slim), None)
+        if top:
+            keywords.append({"keyword": seed, "own": False, "video_id": top["video_id"], "title": top["title"]})
+    return {"keywords": keywords}

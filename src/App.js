@@ -2,14 +2,14 @@ import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import './App.css';
 import PublicHeader from './components/site/PublicHeader.jsx';
-import SiteFooter from './components/site/SiteFooter.jsx';
 import LandingPage from './landing/LandingPage.jsx';
 import LoginPage from './pages/LoginPage.js';
 import SignupPage from './pages/SignupPage.js';
 
 import AppShell from './shell/AppShell.jsx';
-import { isInfoPath, isPlatformPath, readStoredUser } from './shell/shellConfig.js';
+import { isInfoPath, isPlatformPath } from './shell/shellConfig.js';
 import ProtectedRoute from './ProtectedRoute.js';
+import { currentUser, homeFor } from './utils/session.js';
 import AssistantWidget from './AssistantWidget.js';
 import { MotionConfig } from 'framer-motion';
 import { ToastProvider } from './context/ToastContext.jsx';
@@ -52,21 +52,30 @@ const RoleRedirect = () => {
   return null;
 };
 
-// Signed-in app pages get the sidebar shell, About and Contact included. The landing
-// page, auth pages and signed-out visitors keep the public top bar and footer. ProtectedRoute still owns the real access check.
+const AUTH_PATHS = ['/login', '/signup', '/forgot-password', '/verify-code', '/reset-password'];
+
+// Sign-in pages are for visitors: someone already signed in goes straight to the app.
+const GuestRoute = ({ children }) => {
+  const user = currentUser();
+  return user ? <Navigate to={homeFor(user)} replace /> : children;
+};
+
+// Signed-in app pages get the sidebar shell, About and Contact included. Signed-out
+// visitors get a slim top bar on About and Contact. Only the landing
+// page has a footer, and it brings its own. ProtectedRoute still owns the real access check.
 const AppFrame = ({ children }) => {
   const { pathname } = useLocation();
   const content = <main id="main-content" tabIndex={-1}>{children}</main>;
-  if ((isPlatformPath(pathname) || isInfoPath(pathname)) && readStoredUser()) {
-    return <AppShell>{content}<SiteFooter /></AppShell>;
+  if ((isPlatformPath(pathname) || isInfoPath(pathname)) && currentUser()) {
+    return <AppShell>{content}</AppShell>;
   }
-  // The landing page ships its own top bar and footer.
-  if (pathname === '/') return content;
+  // The landing page ships its own top bar and footer. The sign-in pages show only
+  // their card: nothing to click away to in the middle of signing in.
+  if (pathname === '/' || AUTH_PATHS.includes(pathname)) return content;
   return (
     <div className="vf-pub">
       <PublicHeader />
       {content}
-      <SiteFooter />
     </div>
   );
 };
@@ -124,11 +133,11 @@ const App = () => {
 
 
         {/* AUTH */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/verify-code" element={<VerifyCodePage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
+        <Route path="/signup" element={<GuestRoute><SignupPage /></GuestRoute>} />
+        <Route path="/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} />
+        <Route path="/verify-code" element={<GuestRoute><VerifyCodePage /></GuestRoute>} />
+        <Route path="/reset-password" element={<GuestRoute><ResetPasswordPage /></GuestRoute>} />
 
         {/* UNIVERSAL POST-LOGIN REDIRECT */}
         <Route path="/manage-account" element={<RoleRedirect />} />

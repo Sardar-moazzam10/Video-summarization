@@ -94,3 +94,20 @@ export const fetchVideos = async (searchQuery, options = {}) => {
     throw new Error(apiMessage || 'YouTube search failed. Please try again.');
   }
 };
+
+const RECOMMENDED_URL = `${API_BASE_URL}/api/v1/youtube/recommended`;
+
+/**
+ * Start-screen recommendations ('search' -> videos, 'keyword' -> keyword ideas). They are
+ * served from results the server already holds. Returns null when unavailable: a page
+ * must still open without them.
+ */
+export const fetchRecommended = async (kind) => {
+  try {
+    const { data } = await axios.get(RECOMMENDED_URL, { params: { kind } });
+    return data?.items ? { ...data, items: data.items.map(decodeSnippetText) } : data;
+  } catch (error) {
+    console.error('Could not load recommendations:', error);
+    return null;
+  }
+};

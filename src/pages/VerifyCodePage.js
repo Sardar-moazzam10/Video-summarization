@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { verifyCode } from './authExtraApi.js';
 import './AuthPage.css';
+import AuthLogo from './AuthLogo.js';
 
 const VerifyCodePage = () => {
   const [digits, setDigits] = useState(['', '', '', '', '', '']);
@@ -72,6 +73,9 @@ const VerifyCodePage = () => {
     }
   };
 
+  // This step only makes sense after an email was submitted on the previous one.
+  if (!localStorage.getItem('resetEmail')) return <Navigate to="/forgot-password" replace />;
+
   return (
     <div className="auth-page">
       <div className="auth-bg-gradient" />
@@ -83,14 +87,9 @@ const VerifyCodePage = () => {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
       >
-        <div className="auth-logo" onClick={() => navigate('/')}>
-          <img
-            src={`${process.env.PUBLIC_URL}/video_summarizer_icon.png`}
-            alt="VidFusion"
-            className="auth-logo-img"
-          />
-          <span className="auth-logo-text">VidFusion</span>
-        </div>
+
+        <AuthLogo />
+
 
         <h1 className="auth-heading">Verify your code</h1>
         <p className="auth-subheading">

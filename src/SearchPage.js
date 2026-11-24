@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import SearchBar from './SearchBar.js';
 import VideoList from './VideoList.js';
-import { fetchVideos } from './youtubeApi.js';
+import { fetchRecommended, fetchVideos } from './youtubeApi.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
 import './Background.css';
 import './search-page.css';
@@ -37,6 +37,7 @@ export const buildMergeRequest = (videoIds, durationMinutes, query, allowPartial
 });
 
 const RECENT_TYPES = ['merge'];
+const NO_TYPES = [];
 
 const SearchPage = () => {
   const [videos, setVideos] = useState([]);
@@ -155,8 +156,18 @@ const SearchPage = () => {
     else setSelectedForMerge(selection);
   };
 
+  // Videos offered on the start screen. They can be selected and summarized like results.
+  const [recommended, setRecommended] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetchRecommended('search').then((data) => { if (alive) setRecommended(data?.items?.length ? data : { items: [] }); });
+    return () => { alive = false; };
+  }, []);
+  // What is on screen to pick from: search results, or the recommendations before any search.
+  const pool = videos.length > 0 ? videos : (recommended?.items || []);
+
   const getSelectedVideoObjects = () =>
-    videos
+    pool
       .filter((v) => selectedForMerge.includes(v.id?.videoId))
       .map((v) => ({
         id: v.id?.videoId,
@@ -359,7 +370,7 @@ const SearchPage = () => {
         ) : videos.length > 0 ? (
           <>
             {/* Results count */}
-            <motion.div className="max-w-6xl mx-auto mb-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            <motion.div className="vf-sr-count mx-auto mb-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
                 {videos.length} video{videos.length !== 1 ? 's' : ''} found · select up to {MAX_SOURCE_VIDEOS} to summarize
               </p>
@@ -373,21 +384,39 @@ const SearchPage = () => {
             />
           </>
         ) : !isLoading ? (
-          <RecentWork
-            title="Your recent summaries"
-            types={RECENT_TYPES}
-            origin="search"
-            includeUnlabelled
-            onPickSearch={(q) => handleSearch(q, licenseFilter)}
-            examples={EXAMPLE_QUERIES}
-            fallback={
-          <ol className="vf-sr-steps" aria-label="How it works">
-            <li><i>1</i><div><b>Search a topic or title</b><span>Type any YouTube video title or subject, for example “Andrew Huberman sleep”.</span></div></li>
-            <li><i>2</i><div><b>Select your videos</b><span>Click a result card to add it to your selection, up to 5 sources.</span></div></li>
-            <li><i>3</i><div><b>Generate the summary</b><span>Get chapters, key takeaways and a highlight reel in the original voices.</span></div></li>
-          </ol>
-            }
-          />
+          <>
+            {/* One row of suggestions; the cards below it are the recommendations. */}
+            <RecentWork
+              title="Your recent summaries"
+              types={recommended?.items.length ? NO_TYPES : RECENT_TYPES}
+              origin="search"
+              includeUnlabelled
+              onPickSearch={(q) => handleSearch(q, licenseFilter)}
+              examples={EXAMPLE_QUERIES}
+              fallback={recommended && recommended.items.length === 0 ? (
+                <ol className="vf-sr-steps" aria-label="How it works">
+                  <li><i>1</i><div><b>Search a topic or title</b><span>Type any YouTube video title or subject, for example “Andrew Huberman sleep”.</span></div></li>
+                  <li><i>2</i><div><b>Select your videos</b><span>Click a result card to add it to your selection, up to 5 sources.</span></div></li>
+                  <li><i>3</i><div><b>Generate the summary</b><span>Get chapters, key takeaways and a highlight reel in the original voices.</span></div></li>
+                </ol>
+              ) : null}
+            />
+            {recommended?.items.length > 0 && (
+              <section className="vf-reco" aria-label="Recommended videos">
+                <div className="vf-recent-head">
+                  <h2>Recommended for you</h2>
+                  <span className="vf-reco-why">
+                    {recommended.own ? `Because you searched “${recommended.basis}”` : `A place to start: “${recommended.basis}”`}
+                  </span>
+                </div>
+                <VideoList
+                  videos={recommended.items}
+                  selectedVideoIds={selectedForMerge}
+                  onToggleSelectForMerge={handleToggleSelectForMerge}
+                />
+              </section>
+            )}
+          </>
         ) : null}
       </div>
 
@@ -454,7 +483,7 @@ const SearchPage = () => {
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                 <p className="text-xs font-semibold uppercase tracking-wider text-dark-400">Source Breakdown</p>
                 {Object.entries(preflightData.sources || {}).map(([vid, info]) => {
-                  const matchingVideo = videos.find(v => (v.id?.videoId || v.id) === vid);
+                  const matchingVideo = pool.find(v => (v.id?.videoId || v.id) === vid);
                   const title = matchingVideo?.snippet?.title || vid;
                   return (
                     <div

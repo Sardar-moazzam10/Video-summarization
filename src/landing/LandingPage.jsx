@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MAX_SOURCE_VIDEOS } from '../utils/sourceSelection.js';
+import { currentUser } from '../utils/session.js';
 import './landing.css';
 
-// Where the "Dashboard" buttons go until the sidebar platform exists.
+// Where a signed-in user's "Dashboard" button goes.
 const DASHBOARD_PATH = '/search-by-title';
 
 const img = (name) => `${process.env.PUBLIC_URL}/landing/${name}`;
@@ -139,7 +140,7 @@ const Phone = ({ src, cap, max = 150 }) => (
 
 /* ---------- sections ---------- */
 
-function Nav({ loggedIn, onLogin, onDashboard }) {
+function Nav({ cta }) {
   const [stuck, setStuck] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -165,8 +166,7 @@ function Nav({ loggedIn, onLogin, onDashboard }) {
             {links.map(([id, label]) => <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); jump(id); }}>{label}</a>)}
           </nav>
           <div className={cx('row')}>
-            {!loggedIn && <button type="button" className={cx('btn', 'sm', 'ghost', 'dsk')} onClick={onLogin}>Log in</button>}
-            <button type="button" className={cx('btn', 'sm', 'pri')} onClick={onDashboard}>Dashboard</button>
+            <button type="button" className={cx('btn', 'sm', 'pri')} onClick={cta.run}>{cta.label}</button>
             <button type="button" className={cx('icbtn', 'burger')} aria-label="Open menu" onClick={() => setOpen(true)}><Icon n="menu" /></button>
           </div>
         </div>
@@ -178,15 +178,14 @@ function Nav({ loggedIn, onLogin, onDashboard }) {
         </div>
         {links.map(([id, label]) => <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); jump(id); }}>{label}</a>)}
         <div className={cx('row')} style={{ marginTop: 20, gap: 10 }}>
-          {!loggedIn && <button type="button" className={cx('btn', 'block')} onClick={() => { setOpen(false); onLogin(); }}>Log in</button>}
-          <button type="button" className={cx('btn', 'pri', 'block')} onClick={() => { setOpen(false); onDashboard(); }}>Dashboard</button>
+          <button type="button" className={cx('btn', 'pri', 'block')} onClick={() => { setOpen(false); cta.run(); }}>{cta.label}</button>
         </div>
       </div>
     </>
   );
 }
 
-function Hero({ onDashboard }) {
+function Hero({ cta }) {
   const typed = useTyping(PHRASES);
   const [step, setStep] = useState(prefersReducedMotion() ? 4 : 0);
   const [saveIdx, setSaveIdx] = useState(0);
@@ -216,7 +215,7 @@ function Hero({ onDashboard }) {
           </h1>
           <p className={cx('lead')}>Search YouTube, merge multiple sources, and get concise summaries in the speakers&apos; own voices.</p>
           <div className={cx('cta')}>
-            <button type="button" className={cx('btn', 'pri')} onClick={onDashboard}><Icon n="play" />Open Dashboard</button>
+            <button type="button" className={cx('btn', 'pri')} onClick={cta.run}><Icon n="play" />{cta.long}</button>
             <button type="button" className={cx('btn')} onClick={() => scrollToId('outs')}>See what you get</button>
           </div>
           <div className={cx('stats')}>
@@ -565,7 +564,7 @@ function Faq() {
   );
 }
 
-function Closing({ loggedIn, onLogin, onDashboard }) {
+function Closing({ loggedIn, onLogin, cta }) {
   return (
     <div className={cx('wrap')}>
       <div className={cx('final', 'rv')}>
@@ -573,7 +572,7 @@ function Closing({ loggedIn, onLogin, onDashboard }) {
         <h2>Ready to transform your<br /><span className={cx('grad')}>video experience?</span></h2>
         <p className={cx('lead')} style={{ margin: '0 auto 26px', maxWidth: 420 }}>Start summarizing YouTube videos with AI.</p>
         <div className={cx('row')} style={{ justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <button type="button" className={cx('btn', 'pri')} onClick={onDashboard}><Icon n="play" />Get Started</button>
+          <button type="button" className={cx('btn', 'pri')} onClick={cta.run}><Icon n="play" />{cta.long}</button>
           {!loggedIn && <button type="button" className={cx('btn')} onClick={onLogin}>Log in</button>}
         </div>
       </div>
@@ -610,22 +609,26 @@ function Footer({ go }) {
 
 export default function LandingPage() {
   const navigate = useNavigate();
-  const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('user');
+  // A stored user only counts while its token is valid; otherwise this is a visitor.
+  const loggedIn = Boolean(currentUser());
   const go = (path) => navigate(path);
-  const onDashboard = () => go(DASHBOARD_PATH);
+  // One primary action, decided by who is looking: visitors sign up, members open the app.
+  const cta = loggedIn
+    ? { label: 'Dashboard', long: 'Open Dashboard', run: () => go(DASHBOARD_PATH) }
+    : { label: 'Get started', long: 'Get started', run: () => go('/signup') };
   const onLogin = () => go('/login');
   useReveal();
   return (
     <div className={cx('root')}>
       <div className={cx('bgfx')} aria-hidden="true" />
-      <Nav loggedIn={loggedIn} onLogin={onLogin} onDashboard={onDashboard} />
-      <Hero onDashboard={onDashboard} />
+      <Nav cta={cta} />
+      <Hero cta={cta} />
       <Marquee />
       <Features go={go} />
       <Outputs />
       <HowItWorks />
       <Faq />
-      <Closing loggedIn={loggedIn} onLogin={onLogin} onDashboard={onDashboard} />
+      <Closing loggedIn={loggedIn} onLogin={onLogin} cta={cta} />
       <Footer go={go} />
     </div>
   );

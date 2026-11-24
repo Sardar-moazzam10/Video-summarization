@@ -19,6 +19,7 @@ const storedUsername = () => {
  */
 export default function RecentWork({
   title, types, origin, includeUnlabelled = false, limit = 6, onPickSearch, examples = [], fallback = null,
+  looseTitle, looseTypes,
 }) {
   const [rows, setRows] = useState(null); // null while loading
   const username = useMemo(storedUsername, []);
@@ -44,10 +45,20 @@ export default function RecentWork({
     () => (r) => !origin || r.origin === origin || (includeUnlabelled && !r.origin),
     [origin, includeUnlabelled]
   );
-  const cards = useMemo(
+  const own = useMemo(
     () => (rows || []).filter((r) => types.includes(r.type) && fromHere(r)).map(toCard).filter((c) => targetFor(c.raw)).slice(0, limit),
     [rows, types, limit, fromHere]
   );
+  // Nothing made on this page yet: show the user's other recent work (under its own,
+  // honest heading) rather than an empty page.
+  const loose = useMemo(
+    () => (looseTitle && own.length === 0
+      ? (rows || []).filter((r) => (looseTypes || types).includes(r.type)).map(toCard).filter((c) => targetFor(c.raw)).slice(0, limit)
+      : []),
+    [rows, types, looseTypes, looseTitle, limit, own.length]
+  );
+  const cards = own.length > 0 ? own : loose;
+  const heading = own.length > 0 ? title : looseTitle;
   const searches = useMemo(() => {
     if (!onPickSearch) return [];
     const seen = new Set();
@@ -57,17 +68,28 @@ export default function RecentWork({
       .slice(0, 6);
   }, [rows, onPickSearch, fromHere]);
 
-  if (rows === null) return null;
+  // Placeholders while the history loads, so the space is not blank and then jumps.
+  if (rows === null) {
+    return (
+      <section className="vf-recent" aria-hidden="true">
+        <ul className="vf-lib-grid vf-recent-grid">
+          {Array.from({ length: 3 }, (_, i) => (
+            <li key={i} className="vf-lib-card vf-lib-card--skel"><div className="vf-lib-media" /><div className="vf-lib-body"><span /><span /></div></li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
 
   // One row of suggestions: the user's own searches, or examples until they have some.
-  const own = searches.length > 0;
-  const chips = own ? searches : (onPickSearch ? examples : []);
+  const ownSearches = searches.length > 0;
+  const chips = ownSearches ? searches : (onPickSearch ? examples : []);
   const chipRow = chips.length > 0 && (
     <div className="vf-recent-searches">
-      <span>{own ? 'Search again' : 'Try one'}</span>
+      <span>{ownSearches ? 'Search again' : 'Try one'}</span>
       {chips.map((q) => (
         <button key={q} type="button" onClick={() => onPickSearch(q)}>
-          {own && <ShellIcon name="retry" size={14} />}{q}
+          {ownSearches && <ShellIcon name="retry" size={14} />}{q}
         </button>
       ))}
     </div>
@@ -84,7 +106,7 @@ export default function RecentWork({
       {cards.length > 0 && (
         <>
           <div className="vf-recent-head">
-            <h2>{title}</h2>
+            <h2>{heading}</h2>
             <Link to="/history">View all<ShellIcon name="arrow" size={14} /></Link>
           </div>
           <ul className="vf-lib-grid vf-recent-grid">

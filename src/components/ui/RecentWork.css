@@ -1,5 +1,5 @@
 /* The user's recent work on a page's start screen. Cards reuse the Library styles (vf-lib-). */
-.vf-recent { max-width: 1152px; margin: 28px auto 0; text-align: left; color: #fff; font-family: 'Inter', system-ui, sans-serif; }
+.vf-recent { max-width: 1176px; margin: 28px auto 0; text-align: left; color: #fff; font-family: 'Inter', system-ui, sans-serif; }
 .vf-recent-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
 .vf-recent-head h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
 .vf-recent-head a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13.5px; font-weight: 600; color: #8ecaff; text-decoration: none; white-space: nowrap; }

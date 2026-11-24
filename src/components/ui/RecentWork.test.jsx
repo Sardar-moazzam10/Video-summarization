@@ -49,3 +49,18 @@ test('someone with nothing yet, or a failed load, sees the fallback', async () =
   show();
   expect(await screen.findByText('Start here')).toBeInTheDocument();
 });
+
+test('a page with nothing of its own yet shows other recent work under an honest heading', async () => {
+  answer(HISTORY); // the one summary carries no origin
+  show({ title: 'Your keyword work', origin: 'keyword', looseTitle: 'Your recent summaries' });
+  expect(await screen.findByRole('heading', { name: 'Your recent summaries' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Your keyword work' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open A talk' })).toBeInTheDocument();
+});
+
+test('once the page has its own work, only that is shown', async () => {
+  answer([...HISTORY, { type: 'merge', jobId: 'job-k', title: 'Keyword one', origin: 'keyword', videoIds: ['abcdefghijk'], timestamp: '2026-11-25T11:00:00' }]);
+  show({ title: 'Your keyword work', origin: 'keyword', looseTitle: 'Your recent summaries' });
+  expect(await screen.findByRole('heading', { name: 'Your keyword work' })).toBeInTheDocument();
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+});

@@ -13,15 +13,7 @@ import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSe
 import { useToast } from './context/ToastContext.jsx';
 import PageGuide from './components/ui/PageGuide.jsx';
 import RecentWork from './components/ui/RecentWork.jsx';
-
-// Concrete, spoken-aloud phrases — the kind of thing that shows up in a
-// transcript but almost never in a video title.
-const EXAMPLE_KEYWORDS = [
-  'Neural Networks',
-  'Gradient Descent',
-  'Climate Change',
-  'Inflation rate',
-];
+import KeywordIdeas from './components/ui/KeywordIdeas.jsx';
 
 // Standard helper for resilient video ID extraction
 const getVideoId = (video) =>
@@ -55,6 +47,7 @@ export const buildKeywordMergeRequest = (videoIds, durationMinutes, term) => {
   };
 };
 
+// Keyword searches are offered as keyword cards; this row is the summaries made from them.
 const RECENT_TYPES = ['merge'];
 
 const SearchByKeywordsPage = () => {
@@ -734,24 +727,25 @@ const SearchByKeywordsPage = () => {
 
         {/* Initial landing empty state */}
         {!loading && !hasSearched && results.length === 0 && (
-          <RecentWork
-            title="Your keyword summaries"
-            types={RECENT_TYPES}
-            origin="keyword"
-            onPickSearch={(q) => navigate(`/search/${encodeURIComponent(q)}`)}
-            examples={EXAMPLE_KEYWORDS}
-            fallback={
-          <PageGuide
-            id="keyword"
-            steps={[
-              { icon: 'tag', title: 'Enter a keyword', text: 'Type a concept, term or phrase, for example “Support Vector Machine”.' },
-              { icon: 'play', title: 'Jump to the moment', text: 'We scan the subtitles of the top 10 results and show where it is spoken.' },
-              { icon: 'film', title: 'Summarize those parts', text: 'Select the videos you want and get one summary of just those moments.' },
-            ]}
-            outcome="a summary built from the parts of each video that actually cover your keyword."
-          />
-            }
-          />
+          <>
+            <KeywordIdeas onPick={(kw) => { setKeyword(kw); runSearch(kw); }} />
+            <RecentWork
+              title="Your keyword summaries"
+              types={RECENT_TYPES}
+              origin="keyword"
+              fallback={
+                <PageGuide
+                  id="keyword"
+                  steps={[
+                    { icon: 'tag', title: 'Enter a keyword', text: 'Type a concept, term or phrase, for example “Support Vector Machine”.' },
+                    { icon: 'play', title: 'Jump to the moment', text: 'We scan the subtitles of the top 10 results and show where it is spoken.' },
+                    { icon: 'film', title: 'Summarize those parts', text: 'Select the videos you want and get one summary of just those moments.' },
+                  ]}
+                  outcome="a summary built from the parts of each video that actually cover your keyword."
+                />
+              }
+            />
+          </>
         )}
       </div>
 
@@ -910,9 +904,9 @@ const styles = {
   container: {
     position: 'relative',
     zIndex: 1,
-    maxWidth: '900px',
+    maxWidth: '1240px',
     margin: '0 auto',
-    padding: 'var(--page-top, 100px) 20px 60px',
+    padding: 'var(--page-top, 100px) var(--page-gutter, 32px) 60px',
   },
   header: {
     textAlign: 'center',

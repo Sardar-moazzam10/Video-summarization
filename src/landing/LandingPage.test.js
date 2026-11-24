@@ -10,6 +10,7 @@ const renderLanding = () =>
         <Route path="/" element={<LandingPage />} />
         <Route path="/search-by-title" element={<div>search page</div>} />
         <Route path="/login" element={<div>login page</div>} />
+        <Route path="/signup" element={<div>signup page</div>} />
         <Route path="/transcript-viewer" element={<div>transcript page</div>} />
       </Routes>
     </MemoryRouter>
@@ -17,22 +18,32 @@ const renderLanding = () =>
 
 beforeEach(() => localStorage.clear());
 
-test('Dashboard button opens the existing Search page', async () => {
+const signIn = (secondsLeft = 3600) => {
+  localStorage.setItem('user', JSON.stringify({ username: 'x', role: 'user' }));
+  localStorage.setItem('access_token', `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + secondsLeft }))}.s`);
+};
+const headerButtons = () => within(screen.getByRole('banner')).getAllByRole('button').map((b) => b.textContent).filter(Boolean);
+
+test('a visitor sees only "Get started", which opens sign-up', async () => {
   renderLanding();
-  const header = screen.getByRole('banner');
-  userEvent.click(within(header).getByRole('button', { name: 'Dashboard' }));
+  expect(headerButtons()).toEqual(['Get started']);
+  userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Get started' }));
+  expect(await screen.findByText('signup page')).toBeInTheDocument();
+});
+
+test('a signed-in user sees only "Dashboard", which opens the app', async () => {
+  signIn();
+  renderLanding();
+  expect(headerButtons()).toEqual(['Dashboard']);
+  expect(screen.queryByRole('button', { name: 'Log in' })).toBeNull();
+  userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Dashboard' }));
   expect(await screen.findByText('search page')).toBeInTheDocument();
 });
 
-test('Log in button opens the existing login page and is hidden once logged in', async () => {
-  const { unmount } = renderLanding();
-  userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Log in' }));
-  expect(await screen.findByText('login page')).toBeInTheDocument();
-  unmount();
-
-  localStorage.setItem('user', JSON.stringify({ username: 'x' }));
+test('an expired session is treated as a visitor', () => {
+  signIn(-60);
   renderLanding();
-  expect(within(screen.getByRole('banner')).queryByRole('button', { name: 'Log in' })).toBeNull();
+  expect(headerButtons()).toEqual(['Get started']);
 });
 
 test('feature links go to the existing routes', async () => {

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import './AuthPage.css';
+import AuthLogo from './AuthLogo.js';
 import { API_BASE_URL } from '../config/api.js';
 import { extractErrorMessage } from '../utils/apiError.js';
 
@@ -90,10 +91,8 @@ const SignupPage = () => {
       <motion.div className="auth-card"
         initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
 
-        <div className="auth-logo" onClick={() => navigate('/')}>
-          <img src={`${process.env.PUBLIC_URL}/video_summarizer_icon.png`} alt="VidFusion" className="auth-logo-img" />
-          <span className="auth-logo-text">VidFusion</span>
-        </div>
+        <AuthLogo />
+
 
         <h1 className="auth-heading">Create your account</h1>
         <p className="auth-subheading">Start summarizing videos for free</p>
