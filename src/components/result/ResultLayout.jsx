@@ -3,34 +3,21 @@ import { API_BASE_URL } from '../../config/api.js';
 import QualityPanel from '../../QualityPanel.js';
 import RightsPanel from '../rights/RightsPanel.jsx';
 import VideoChatPanel from '../chat/VideoChatPanel.jsx';
-import ReelStudioCard from '../reel/ReelStudioCard.jsx';
-import { formatCompressionMetric, formatTopicsCount, resolveTopicsList } from '../../utils/resultMetrics.js';
+import { formatCompressionMetric, resolveTopicsList } from '../../utils/resultMetrics.js';
 import './result.css';
 
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
-const GATE_LABEL = {
-  eligible_by_recorded_rights: { text: 'Eligible by recorded rights', icon: '✓', cls: 'ok' },
-  manual_review_required: { text: 'Manual review required', icon: '⚠', cls: 'warn' },
-};
 
 const scoreTone = (score) => (score === null || score === undefined ? ['var(--rv-faint)', 'Unknown']
   : score >= 75 ? ['var(--rv-green)', 'Good']
   : score >= 55 ? ['var(--rv-amber)', 'Fair']
   : ['#ef4444', 'Low']);
 
-function Ring({ score }) {
-  const [color] = scoreTone(score);
-  const shown = score === null || score === undefined ? '–' : `${Math.round(score)}%`;
-  return (
-    <div className="rv-ring" style={{ '--p': score ?? 0, '--c': color }}><i>{shown}</i></div>
-  );
-}
-
 /**
- * Result page body: header, hero (video + at a glance) and tabs. Every panel stays
- * mounted (inactive ones are only hidden) so chat history, reel candidates and
- * quality scores load once and nothing is lost when switching tabs.
+ * Result page body: header, tabs, and one panel per tab. Each fact is shown once:
+ * the video and overview belong to the Summary tab, scores and rights to Quality & rights.
+ * Every panel stays mounted (inactive ones are only hidden) so chat history and quality
+ * scores load once and nothing is lost when switching tabs.
  */
 export default function ResultLayout({
   mergeId, subtitleText, jobQuery, resultData, richOutput, summary, metadata,
@@ -39,13 +26,12 @@ export default function ResultLayout({
   videoIds, displayLanguage, pendingSlot,
   onBack, onSeek, onDownloadExport, onAutoCompile, isCompiling, compileError,
 }) {
-  // Deep link, e.g. /merged-player/<id>?tab=reels from the Reels page.
+  // Deep link to a tab, e.g. /merged-player/<id>?tab=chat.
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'summary');
   const [menuOpen, setMenuOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [quality, setQuality] = useState(null);
-  const [reelsAvailable, setReelsAvailable] = useState(false);
   const menuRef = useRef(null);
 
   const summaryUnavailable = Boolean(resultData?.summary_unavailable);
@@ -97,7 +83,6 @@ export default function ResultLayout({
     chapters.length > 0 && { id: 'chapters', label: 'Chapters', n: chapters.length },
     quotes.length > 0 && { id: 'quotes', label: 'Quotes', n: quotes.length },
     { id: 'chat', label: 'Ask the video' },
-    videoUrl && reelsAvailable && { id: 'reels', label: 'Reels studio' },
     isFinal && { id: 'trust', label: 'Quality & rights' },
   ].filter(Boolean);
   const activeTab = tabs.some((t) => t.id === tab) ? tab : 'summary';
@@ -117,18 +102,33 @@ export default function ResultLayout({
     document.getElementById(`rv-tab-${next.id}`)?.focus();
   };
 
-  const stats = metadata && [
-    { label: 'Topics Found', value: formatTopicsCount(metadata.topics_found, resultData?.concepts), color: 'var(--rv-blue)' },
-    { label: 'Text Retained', value: formatCompressionMetric(metadata.compression_ratio, metadata.total_source_words, metadata.output_words), color: 'var(--rv-green)' },
-    { label: 'Output Words', value: summaryUnavailable ? '—' : (metadata.output_words ?? '—'), color: 'var(--rv-purple)' },
-    { label: videoUrl ? 'Videos Merged' : 'Sources Processed', value: metadata.video_count || '-', color: 'var(--rv-amber)' },
-  ];
-
-  const gate = GATE_LABEL[resultData?.publication_gate_status] || { text: 'Public publication restricted', icon: '🔒', cls: 'warn' };
+  const retained = metadata
+    ? formatCompressionMetric(metadata.compression_ratio, metadata.total_source_words, metadata.output_words)
+    : '—';
   const statusOk = isFinal && !summaryUnavailable;
   // The scorecard is computed in the background; until real scores arrive show "measuring", not "Unknown".
   const qualityReady = Boolean(quality) && !quality.unavailable && quality.evaluation_state !== 'running'
     && (quality.summary_score != null || quality.video_score != null);
+
+  // The summary's own opening is not repeated beside it as a TL;DR.
+  const squash = (text) => (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const summaryText = resultData?.structured_text_output?.summary?.length > 0
+    ? resultData.structured_text_output.summary.map((paragraph) => paragraph.text).join(' ')
+    : summary;
+  // Sentence by sentence: the TL;DR is often two non-adjacent sentences of the summary.
+  const repeatsSummary = (text) => {
+    const whole = squash(summaryText);
+    const sentences = squash(text).split(/(?<=[.!?])\s+/).filter(Boolean);
+    return sentences.length > 0 && sentences.every((sentence) => whole.includes(sentence));
+  };
+  const tldr = richOutput?.tldr && !repeatsSummary(richOutput.tldr) ? richOutput.tldr : '';
+  const whoFor = richOutput?.who_should_watch || richOutput?.who_can_skip;
+
+  // The video lives on the Summary tab; a timestamp clicked elsewhere goes there first.
+  const seek = (seconds) => {
+    setTab('summary');
+    requestAnimationFrame(() => onSeek(seconds));
+  };
 
   const keywordCoverage = resultData?.selected_keywords?.length > 0 && (() => {
     const structuredCoverage = resultData?.structured_text_output?.keyword_coverage || [];
@@ -160,6 +160,8 @@ export default function ResultLayout({
     );
   })();
 
+  const hasExtras = Boolean(keywordCoverage || topics.length > 0 || whoFor || audioUrl);
+
   return (
     <div className="rv">
       <button type="button" className="rv-back" onClick={onBack}>
@@ -176,6 +178,11 @@ export default function ResultLayout({
             {videoIds.length > 0 && <span className="rv-chip">{videoIds.length} {videoIds.length === 1 ? 'video' : 'videos'}</span>}
             {resultData?.target_duration_minutes && <span className="rv-chip">{resultData.target_duration_minutes} min summary</span>}
             {richOutput?.style_applied && <span className="rv-chip">Style: {richOutput.style_applied}</span>}
+            {qualityReady && (
+              <button type="button" className="rv-chip rv-chip--btn" onClick={() => openTab('trust')}>
+                Quality: {scoreTone(quality.summary_score)[1]}
+              </button>
+            )}
           </div>
         </div>
         {hasExport && (
@@ -231,7 +238,7 @@ export default function ResultLayout({
         </div>
       </div>
 
-      <section className={`rv-hero${videoUrl ? ' has-video' : ''}`} aria-label="Overview">
+      <section className={`rv-hero${videoUrl ? ' has-video' : ''}`} aria-label="Overview" hidden={activeTab !== 'summary'}>
         {videoUrl && (
           <div>
             <div className="rv-player-label"><span className="rv-eyebrow" style={{ margin: 0 }}>Video Highlights</span></div>
@@ -266,65 +273,14 @@ export default function ResultLayout({
           </div>
         )}
 
-        <aside className="rv-card rv-glance" aria-label="At a glance">
+        <aside className="rv-card rv-glance" aria-label="Summary">
           {summaryPending ? (
             <div><p className="rv-eyebrow">TL;DR</p><span className="rv-skel" /><span className="rv-skel" style={{ width: '80%' }} /></div>
-          ) : richOutput?.tldr ? (
-            <div><p className="rv-eyebrow">TL;DR</p><p className="rv-tldr">{richOutput.tldr}</p></div>
+          ) : tldr ? (
+            <div><p className="rv-eyebrow">TL;DR</p><p className="rv-tldr">{tldr}</p></div>
           ) : null}
 
-          {keywordCoverage}
-
-          {stats && (
-            <div className="rv-stats" aria-label="Summary statistics">
-              {stats.map((stat) => (
-                <div className="rv-stat" key={stat.label}>
-                  <b style={{ color: stat.color }}>{stat.value}</b>
-                  <span>{stat.label}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </aside>
-
-        {/* Own full-width row: inside the narrow side panel these three rows made it
-            far taller than the video, leaving a dead block under the player. */}
-        {isFinal && (
-          <div className="rv-health">
-            {!summaryUnavailable && !qualityReady && !(quality && quality.unavailable) && (
-              <div className="rv-hrow" aria-live="polite">
-                <div className="rv-ring"><i>…</i></div>
-                <div className="t"><b>Quality check</b><span>Measuring summary and video quality…</span></div>
-              </div>
-            )}
-            {!summaryUnavailable && qualityReady && (
-              <>
-                <div className="rv-hrow">
-                  <Ring score={quality.summary_score} />
-                  <div className="t"><b>AI summary · {scoreTone(quality.summary_score)[1]}</b><span>{quality.check_a?.verdict || 'source transcript coverage'}</span></div>
-                  <button type="button" className="rv-link" onClick={() => openTab('trust')}>Details</button>
-                </div>
-                <div className="rv-hrow">
-                  <Ring score={quality.video_score} />
-                  <div className="t"><b>Clip evidence · {scoreTone(quality.video_score)[1]}</b><span>{quality.check_b?.verdict || 'supports summary points'}</span></div>
-                  <button type="button" className="rv-link" onClick={() => openTab('trust')}>Details</button>
-                </div>
-              </>
-            )}
-            <div className="rv-hrow">
-              <span className={`rv-chip ${gate.cls}`}>{gate.icon} {gate.text}</span>
-              <span style={{ flex: 1 }} />
-              <button type="button" className="rv-link" onClick={() => openTab('trust')}>Rights</button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* SUMMARY */}
-      <section className="rv-panel" role="tabpanel" id="rv-panel-summary" aria-labelledby="rv-tab-summary" hidden={activeTab !== 'summary'}>
-        {summaryPending && pendingSlot}
-        <div className="rv-cols main">
-          <div className="rv-card rv-pad">
+          <div className="rv-sum">
             <h3>AI Summary</h3>
             <div className="rv-prose">
               {summaryPending ? (
@@ -340,17 +296,27 @@ export default function ResultLayout({
               )}
             </div>
             {!summaryPending && !summaryUnavailable && metadata?.output_words ? (
-              <div className="rv-meta"><span>{metadata.output_words} words</span></div>
+              <div className="rv-meta">
+                <span>{metadata.output_words} words{retained !== '—' ? ` · ${retained} of the source text` : ''}</span>
+              </div>
             ) : null}
           </div>
-          <div className="rv-aside-stick" style={{ display: 'grid', gap: 16, alignContent: 'start' }}>
+        </aside>
+      </section>
+
+      {/* SUMMARY: what sits around the summary text */}
+      <section className="rv-panel" role="tabpanel" id="rv-panel-summary" aria-labelledby="rv-tab-summary" hidden={activeTab !== 'summary'}>
+        {summaryPending && pendingSlot}
+        {hasExtras && (
+          <div className="rv-extras">
+            {keywordCoverage && <div className="rv-card rv-pad">{keywordCoverage}</div>}
             {topics.length > 0 && (
               <div className="rv-card rv-pad">
                 <h3>Key Topics</h3>
                 <div className="rv-topics">{topics.slice(0, 10).map((topic, idx) => <span key={idx} className="rv-chip">{topic}</span>)}</div>
               </div>
             )}
-            {(richOutput?.who_should_watch || richOutput?.who_can_skip) && (
+            {whoFor && (
               <div className="rv-card rv-pad">
                 <h3>Who it&apos;s for</h3>
                 <div className="rv-who">
@@ -366,7 +332,7 @@ export default function ResultLayout({
               </div>
             )}
           </div>
-        </div>
+        )}
       </section>
 
       {/* KEY POINTS */}
@@ -406,7 +372,7 @@ export default function ResultLayout({
                   </>
                 );
                 return timed && videoUrl ? (
-                  <button key={idx} type="button" className="rv-chapter" onClick={() => onSeek(ch.timestamp_seconds)} title={`Jump to ${ch.timestamp_label || 'chapter'}`}>{body}</button>
+                  <button key={idx} type="button" className="rv-chapter" onClick={() => seek(ch.timestamp_seconds)} title={`Jump to ${ch.timestamp_label || 'chapter'}`}>{body}</button>
                 ) : (
                   <div key={idx} className="rv-chapter">{body}</div>
                 );
@@ -436,15 +402,8 @@ export default function ResultLayout({
       {/* CHAT */}
       <section className="rv-panel" role="tabpanel" id="rv-panel-chat" aria-labelledby="rv-tab-chat" hidden={activeTab !== 'chat'}>
         {/* key: a different job must start from its own stored history, not inherit this one's */}
-        <VideoChatPanel key={mergeId} mergeId={mergeId} onSeek={onSeek} />
+        <VideoChatPanel key={mergeId} mergeId={mergeId} onSeek={seek} />
       </section>
-
-      {/* REELS */}
-      {videoUrl && (
-        <section className="rv-panel" role="tabpanel" id="rv-panel-reels" aria-labelledby="rv-tab-reels" hidden={activeTab !== 'reels'}>
-          <ReelStudioCard mergeId={mergeId} onAvailability={setReelsAvailable} />
-        </section>
-      )}
 
       {/* QUALITY & RIGHTS */}
       {isFinal && (
@@ -468,11 +427,10 @@ export default function ResultLayout({
         </section>
       )}
 
-      <div className="rv-foot">
-        <button type="button" className="rv-btn primary" onClick={onBack}>Create Another Summary</button>
-        {/* Only offered when this job has no video yet — with one, the button
-            would just re-do work the page is already showing. */}
-        {!videoUrl && (
+      {/* Only offered when this job has no video yet: with one, the button would just
+          re-do work the page is already showing. */}
+      {!videoUrl && (
+        <div className="rv-foot">
           <button
             type="button"
             className="rv-btn"
@@ -483,8 +441,8 @@ export default function ResultLayout({
           >
             {isCompiling ? 'Generating...' : 'Generate Video Highlights'}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {compileError && <p className="rv-err">{compileError}</p>}
 
       {hasExport && (

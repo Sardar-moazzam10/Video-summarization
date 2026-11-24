@@ -28,7 +28,7 @@ export default function ActiveJobPill() {
   }, []);
 
   const jobId = job?.id;
-  const onOwnPage = Boolean(jobId) && pathname === `/merged-player/${jobId}`;
+  const onOwnPage = Boolean(jobId) && (pathname === `/merged-player/${jobId}` || pathname === `/reels/${jobId}`);
 
   useEffect(() => {
     // The summary page runs its own polling; this one only works elsewhere.

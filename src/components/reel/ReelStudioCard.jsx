@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
 import ReelPreviewModal from './ReelPreviewModal.jsx';
 import useSessionState from '../../utils/useSessionState.js';
+import ShellIcon from '../../shell/ShellIcon.jsx';
+import { thumbUrl } from '../../panel_pages/libraryModel.js';
 import './reel.css';
 
 // The preview link is signed for 15 minutes; a stored reel older than this would not play.
@@ -15,7 +17,10 @@ const VOICES = [
   { id: 'hi', flag: '🇮🇳', label: 'हिन्दी', name: 'Hindi', voice: 'Swara Natural Neural' },
 ];
 
-// Decorative tile tints, so cards are easy to tell apart without inventing thumbnails.
+// The license label arrives with a leading symbol; the studio shows its words only.
+const plainLicense = (label) => (label || '').replace(/^[^A-Za-z]+/, '');
+
+// Fallback tints for a clip whose source video has no usable thumbnail.
 const TINTS = [
   'radial-gradient(circle at 25% 20%, rgba(168,85,247,.65), rgba(37,99,235,.35) 60%, #0b0e22)',
   'radial-gradient(circle at 75% 25%, rgba(236,72,153,.55), rgba(99,102,241,.35) 60%, #0b0e22)',
@@ -35,7 +40,6 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
   const setRenderedReel = (reel) => setStoredReel(reel ? { reel, savedAt: Date.now() } : null);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
-  const [step, setStep] = useState(1);
 
   // Fetch candidate moments on mount
   useEffect(() => {
@@ -50,10 +54,13 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
           if (alive && data.candidates && data.candidates.length > 0) {
             setCandidates(data.candidates);
             onAvailability?.(true);
+            return;
           }
         }
+        if (alive) onAvailability?.(false);
       } catch (e) {
-        // Gracefully ignore network errors if endpoint is unavailable or in mock test
+        console.error('Could not load reel clips:', e);
+        if (alive) onAvailability?.(false);
       }
     };
 
@@ -69,12 +76,10 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
   const selected = candidates[selectedIdx] || candidates[0];
   const voice = VOICES.find((v) => v.id === voiceLang) || VOICES[0];
   const audioLabel = audioMode === 'voiceover' ? `AI narrator · ${voice.label}` : 'Original audio';
-  const dur = Math.round(selected.duration_seconds);
 
   const handleRender = async () => {
     setIsRendering(true);
     setError('');
-    setStep(3);
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/reel/${mergeId}/render`, {
         method: 'POST',
@@ -103,33 +108,18 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
     }
   };
 
-  const pick = (idx) => { setSelectedIdx(idx); setStep(2); };
-  const pickAudio = (mode) => { setAudioMode(mode); setStep(3); };
+
+  const selectedThumb = thumbUrl(selected.video_id);
 
   return (
     <>
       <div className="rs">
         <div className="rs-main">
-          <div className="rs-titleRow">
-            <span aria-hidden="true">📱</span>
-            <h3>VidFusion Shorts &amp; Reels Studio</h3>
-            <span className="rs-badge">9:16 Vertical</span>
-          </div>
-          <p className="rs-sub">Transform key insights into a vertical short ready for YouTube Shorts, Instagram Reels &amp; TikTok.</p>
-
-          <div className="rs-stepper" aria-label="Progress">
-            {['Moment', 'Audio', 'Create'].map((label, i) => (
-              <React.Fragment key={label}>
-                {i > 0 && <span className="rs-bar" />}
-                <span className={`rs-s${step === i + 1 ? ' on' : ''}${step > i + 1 ? ' done' : ''}`}><i>{step > i + 1 ? '✓' : i + 1}</i>{label}</span>
-              </React.Fragment>
-            ))}
-          </div>
-
-          <div className="rs-h"><h4>1. Select a Highlight Moment</h4><span>tap a card to preview it</span></div>
+          <div className="rs-h"><h4>Pick the moment</h4><span>{candidates.length} suggested clip{candidates.length === 1 ? '' : 's'}</span></div>
           <div className="rs-rail" role="radiogroup" aria-label="Highlight moment">
             {candidates.map((cand, idx) => {
               const isSelected = selectedIdx === idx;
+              const thumb = thumbUrl(cand.video_id);
               return (
                 <button
                   key={cand.id}
@@ -137,41 +127,41 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
                   role="radio"
                   aria-checked={isSelected}
                   className="rs-cc"
-                  onClick={() => pick(idx)}
+                  onClick={() => setSelectedIdx(idx)}
                 >
-                  <div className="rs-tile" style={{ background: TINTS[idx % TINTS.length] }}>
-                    <span className="rs-n">{idx + 1}</span>
+                  <div className="rs-tile" style={thumb ? undefined : { background: TINTS[idx % TINTS.length] }}>
+                    {thumb && <img src={thumb} alt="" loading="lazy" />}
                     <span className="rs-d">{Math.round(cand.duration_seconds)}s</span>
-                    <span className="rs-big" aria-hidden="true">▶</span>
-                    <span className="rs-tick" aria-hidden="true">✓</span>
                   </div>
                   <div className="rs-info">
-                    <div className="rs-when">▸ {mmss(cand.start_time)} <em>→ {mmss(cand.start_time + cand.duration_seconds)}</em></div>
+                    <div className="rs-when">{mmss(cand.start_time)} <em>to {mmss(cand.start_time + cand.duration_seconds)}</em></div>
                     <strong className="rs-ct">{cand.title}</strong>
                     {cand.text && <p className="rs-q">{cand.text}</p>}
-                    <span className={`rs-lic${cand.is_cc_by ? ' cc' : ''}`}>{cand.license_label}</span>
                   </div>
+                  <span className="rs-tick" aria-hidden="true"><ShellIcon name="arrow" size={14} /></span>
                 </button>
               );
             })}
           </div>
 
-          <div className="rs-h" style={{ marginTop: 26 }}><h4>2. Choose Audio Track</h4><span>you can change this any time</span></div>
+          <div className="rs-h" style={{ marginTop: 26 }}><h4>Choose the sound</h4></div>
           <div className="rs-voice" role="radiogroup" aria-label="Audio track">
-            <button type="button" role="radio" aria-checked={audioMode === 'original'} className="rs-vopt" onClick={() => pickAudio('original')}>
-              <span className="rs-ico" aria-hidden="true">🔊</span>
+            <button type="button" role="radio" aria-checked={audioMode === 'original'} className="rs-vopt" onClick={() => setAudioMode('original')}>
+              <span className="rs-ico" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" /></svg>
+              </span>
               <span>
                 <b>Original Speaker Audio</b>
-                <span className="rs-vd">Natural speaker voice from clip</span>
-                <span className="rs-eq" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /></span>
+                <span className="rs-vd">The speaker’s own voice from the clip</span>
               </span>
             </button>
-            <button type="button" role="radio" aria-checked={audioMode === 'voiceover'} className="rs-vopt" onClick={() => pickAudio('voiceover')}>
-              <span className="rs-ico" aria-hidden="true">🎙️</span>
+            <button type="button" role="radio" aria-checked={audioMode === 'voiceover'} className="rs-vopt" onClick={() => setAudioMode('voiceover')}>
+              <span className="rs-ico" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>
+              </span>
               <span>
                 <b>AI Narrator Voiceover</b>
-                <span className="rs-vd">Studio summary narration (Fair-Use)</span>
-                <span className="rs-eq" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /></span>
+                <span className="rs-vd">A narrator reads the summary of this moment</span>
               </span>
             </button>
           </div>
@@ -181,7 +171,7 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
               <span className="rs-lt">Narrator Voice &amp; Language:</span>
               <select className="rs-select" value={voiceLang} onChange={(e) => setVoiceLang(e.target.value)} aria-label="Narrator language">
                 {VOICES.map((v) => (
-                  <option key={v.id} value={v.id}>{`${v.flag} ${v.name} (${v.voice})`}</option>
+                  <option key={v.id} value={v.id}>{`${v.name} (${v.voice})`}</option>
                 ))}
               </select>
               <small>Narration is trimmed to fit the clip length.</small>
@@ -189,36 +179,28 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
           )}
 
           {error && <div className="rs-error" role="alert">{error}</div>}
+        </div>
 
-          <div className="rs-recap" aria-live="polite">
-            {[`Clip ${selectedIdx + 1}`, `${dur}s`, audioLabel, '720 × 1280'].map((t) => <span key={t} className="rs-chip">{t}</span>)}
+        <aside className="rs-side" aria-label="Your reel">
+          <div className="rs-device">
+            <div className="rs-reel" style={{ '--tint': TINTS[selectedIdx % TINTS.length] }}>
+              {selectedThumb ? <img className="rs-bg" src={selectedThumb} alt="" /> : <div className="rs-bg" />}
+              <div className="rs-fg">{selectedThumb && <img src={selectedThumb} alt="" />}</div>
+            </div>
+          </div>
+          <div className="rs-brief">
+            <span>720 × 1280 · {audioLabel}</span>
+            <span className={`rs-lic${selected.is_cc_by ? ' cc' : ''}`}>{plainLicense(selected.license_label)}</span>
           </div>
           <button type="button" className="rs-gen" onClick={handleRender} disabled={isRendering}>
-            <span aria-hidden="true">{isRendering ? '⚙️' : '🎬'}</span>
-            <span>{isRendering ? 'Rendering 9:16 Vertical Reel (~4s)...' : 'Generate 9:16 Vertical Reel'}</span>
+            {isRendering ? 'Creating your reel…' : renderedReel ? 'Create again' : 'Create reel'}
           </button>
           {isRendering && <div className="rs-prog" aria-hidden="true"><i /></div>}
           {renderedReel && !isRendering && (
-            <div className="rs-done">
-              <span className="rs-chip ok">✓ Reel ready</span>
-              <button type="button" className="rs-btn" onClick={() => setModalOpen(true)}>⤢ Open preview</button>
-            </div>
+            <button type="button" className="rs-btn rs-btn--wide" onClick={() => setModalOpen(true)}>
+              <ShellIcon name="play" size={14} />Open the finished reel
+            </button>
           )}
-        </div>
-
-        <aside className="rs-side" aria-label="Live preview">
-          <p className="rs-eyebrow">Live preview</p>
-          <div className="rs-device">
-            <div className="rs-reel" style={{ '--tint': TINTS[selectedIdx % TINTS.length] }}>
-              <div className="rs-bg" />
-              <div className="rs-top"><span>{mmss(selected.start_time)} → {mmss(selected.start_time + selected.duration_seconds)}</span><span>9:16</span></div>
-              <div className="rs-fg"><span>▶</span></div>
-              <div className="rs-cap">{audioMode === 'voiceover' ? `🎙 ${voice.label} narration` : (selected.text || `Clip ${selectedIdx + 1}`)}</div>
-              <div className="rs-rp"><i /></div>
-            </div>
-          </div>
-          <div className="rs-specs"><span className="rs-chip">{dur}s</span><span className="rs-chip">720 × 1280</span><span className="rs-chip">{audioLabel}</span></div>
-          <span className={`rs-lic${selected.is_cc_by ? ' cc' : ''}`}>{selected.license_label}</span>
         </aside>
       </div>
 

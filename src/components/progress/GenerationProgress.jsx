@@ -9,20 +9,24 @@ const CIRC = 2 * Math.PI * R;
  * The waiting screen for a summary job. `stepIndex` is the furthest step reached
  * (-1 while the job is still waiting to start); `message` is the backend's own detail line.
  */
-export default function GenerationProgress({ percent, stepIndex, queued, message, topic, onBack }) {
+export default function GenerationProgress({
+  percent, stepIndex, queued, message, topic, onBack,
+  title = 'Creating your summary', backLabel = 'Back to search',
+}) {
   const current = PROGRESS_STEPS[stepIndex];
-  const headline = queued || !current ? 'Waiting to start' : current.label;
+  const waiting = queued || !current;
+  const headline = waiting ? 'Waiting to start' : current.label;
 
   return (
     <section className="vf-gen" aria-labelledby="vf-gen-title">
       <header className="vf-gen-head">
         <div>
-          <h1 id="vf-gen-title">Creating your summary</h1>
+          <h1 id="vf-gen-title">{title}</h1>
           <p>{topic ? <>Topic: <b>“{topic}”</b> · </> : null}Keep this tab open. The page updates on its own.</p>
         </div>
         <button type="button" className="vf-gen-back" onClick={onBack}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
-          Back to search
+          {backLabel}
         </button>
       </header>
 
@@ -45,7 +49,8 @@ export default function GenerationProgress({ percent, stepIndex, queued, message
           </div>
           <div className="vf-gen-status" aria-live="polite">
             <h2>{headline}</h2>
-            <p>{queued ? 'Another summary is finishing first. Yours starts automatically.' : message}</p>
+            {/* While a step runs, the list beside this already names it; only a wait needs explaining. */}
+            {waiting && <p>{queued ? 'Another summary is finishing first. Yours starts automatically.' : message}</p>}
           </div>
         </div>
 

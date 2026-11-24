@@ -259,48 +259,13 @@ const SuggestedPodcastsPage = () => {
           )}
         </AnimatePresence>
 
-        {/* Selection info pill */}
-        <AnimatePresence>
-          {selectedForMerge.length > 0 && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-              style={{
-                background: 'linear-gradient(135deg, rgba(71,139,224,0.08), rgba(47,97,160,0.08))',
-                border: '1px solid rgba(71,139,224,0.2)',
-                borderRadius: 14, padding: '12px 18px',
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                marginBottom: 20, gap: 12, flexWrap: 'wrap',
-              }}>
-              <span style={{ color: '#fff', fontSize: 13.5, fontWeight: 500 }}>
-                <span style={{
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  width: 24, height: 24, borderRadius: 6, background: '#478BE0',
-                  fontSize: 12, fontWeight: 700, marginRight: 8,
-                }}>{selectedForMerge.length}</span>
-                {selectedForMerge.length} video{selectedForMerge.length !== 1 ? 's' : ''} selected for summary
-              </span>
-              <button onClick={handleClearSelection}
-                style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
-                Clear all
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* Video grid */}
         {!loading && videos.length > 0 && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
-                {videos.length} videos found for <strong style={{ color: 'rgba(255,255,255,0.6)' }}>{selectedTopic}</strong>
+                {videos.length} videos for <strong style={{ color: 'rgba(255,255,255,0.85)' }}>{selectedTopic}</strong> · select up to 5 to summarize
               </p>
-              <span style={{
-                fontSize: 11.5, color: 'rgba(255,255,255,0.6)', fontWeight: 500,
-                padding: '4px 10px', borderRadius: 9999,
-                background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
-              }}>
-                Click a card to select · then hit Summarize
-              </span>
             </div>
           <VideoList
             videos={videos}

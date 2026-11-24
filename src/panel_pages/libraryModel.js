@@ -36,7 +36,8 @@ export const FILTERS = ['all', 'merge', 'reel', 'search', 'watch', 'transcript-v
 
 // The page an item was started from. Items saved before this was recorded have none.
 export const ORIGINS = { search: 'Search', keyword: 'Keyword search', discover: 'Discover', reels: 'Reels' };
-export const ORIGIN_FILTERS = ['any', 'search', 'keyword', 'discover', 'reels'];
+// Reels are a type of item (the Reels filter above), so they are not offered again as an origin.
+export const ORIGIN_FILTERS = ['any', 'search', 'keyword', 'discover'];
 
 // A rendered reel (from /reel/mine) as a library item.
 export const reelToItem = (reel) => ({ ...reel, type: 'reel', origin: 'reels', timestamp: reel.created_at });

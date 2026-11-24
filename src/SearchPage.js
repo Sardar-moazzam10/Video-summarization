@@ -10,7 +10,7 @@ import './Background.css';
 import './search-page.css';
 import { API_BASE_URL } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
-import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
+import { MAX_SOURCE_VIDEOS, SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import { clearSession } from './utils/session.js';
 import RecentWork from './components/ui/RecentWork.jsx';
@@ -312,14 +312,6 @@ const SearchPage = () => {
           <button type="button" onClick={() => navigate('/search-by-keywords')}>Search inside transcripts →</button>
         </div>
 
-        {videos.length === 0 && !isLoading && (
-          <div className="vf-kw-ex">
-            <span>Try one</span>
-            {EXAMPLE_QUERIES.map((q) => (
-              <button key={q} type="button" onClick={() => handleSearch(q, licenseFilter)}>{q}</button>
-            ))}
-          </div>
-        )}
       </motion.div>
 
       {/* Error banner */}
@@ -369,53 +361,10 @@ const SearchPage = () => {
             {/* Results count */}
             <motion.div className="max-w-6xl mx-auto mb-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
-                {videos.length} video{videos.length !== 1 ? 's' : ''} found — click to select, then summarize
+                {videos.length} video{videos.length !== 1 ? 's' : ''} found · select up to {MAX_SOURCE_VIDEOS} to summarize
               </p>
             </motion.div>
 
-            {/* Selection info banner */}
-            <AnimatePresence>
-              {selectedForMerge.length > 0 && (
-                <motion.div
-                  className="max-w-6xl mx-auto mb-6"
-                  initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-                  <div style={{
-                    background: 'linear-gradient(135deg, rgba(71,139,224,0.08), rgba(47,97,160,0.08))',
-                    border: '1px solid rgba(71,139,224,0.2)',
-                    borderRadius: 14,
-                    padding: '14px 18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 10,
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div style={{
-                        width: 32, height: 32, borderRadius: 8,
-                        background: 'linear-gradient(135deg,#478BE0,#2F61A0)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontSize: 14, fontWeight: 700, color: '#fff',
-                      }}>
-                        {selectedForMerge.length}
-                      </div>
-                      <div>
-                        <p style={{ margin: 0, fontWeight: 600, color: '#fff', fontSize: 14 }}>
-                          {selectedForMerge.length} video{selectedForMerge.length > 1 ? 's' : ''} selected
-                        </p>
-                        <p style={{ margin: 0, fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>
-                          Click any video card to add or remove
-                        </p>
-                      </div>
-                    </div>
-                    <button onClick={handleClearSelection} className="tap-target"
-                      style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
-                      Clear all
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
 
             <VideoList
               videos={videos}
@@ -430,6 +379,7 @@ const SearchPage = () => {
             origin="search"
             includeUnlabelled
             onPickSearch={(q) => handleSearch(q, licenseFilter)}
+            examples={EXAMPLE_QUERIES}
             fallback={
           <ol className="vf-sr-steps" aria-label="How it works">
             <li><i>1</i><div><b>Search a topic or title</b><span>Type any YouTube video title or subject, for example “Andrew Huberman sleep”.</span></div></li>

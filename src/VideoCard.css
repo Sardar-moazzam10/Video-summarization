@@ -274,3 +274,6 @@
 .vc-btn--icon { flex: 0 0 40px; min-height: 40px; padding: 0; }
 .vc-card--v2 button:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .vc-pick { transition: none; } }
+/* The tick on the thumbnail is the select control. */
+.vc-pick { padding: 0; cursor: pointer; }
+.vc-footer--row .vc-btn--fit { flex: 1 1 auto; }

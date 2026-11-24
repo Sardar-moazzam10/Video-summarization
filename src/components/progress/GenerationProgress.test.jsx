@@ -4,11 +4,11 @@ import GenerationProgress from './GenerationProgress.jsx';
 
 const steps = () => screen.getAllByRole('listitem').map((li) => li.className.replace('vf-gen-step is-', ''));
 
-test('shows the current step, the percent and the backend detail line', () => {
+test('shows the current step once and the percent', () => {
   render(<GenerationProgress percent={60} stepIndex={2} message="Extracting key concepts" topic="" onBack={() => {}} />);
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
   expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Selecting the best moments');
-  expect(screen.getByText('Extracting key concepts')).toBeInTheDocument();
+  expect(screen.queryByText('Extracting key concepts')).toBeNull();
   expect(steps()).toEqual(['done', 'done', 'now', 'todo']);
 });
 

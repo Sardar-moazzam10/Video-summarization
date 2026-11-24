@@ -17,7 +17,9 @@ const storedUsername = () => {
  * videos, transcripts) and their recent searches, so the page opens on what they made
  * rather than on an empty form. `fallback` is shown to someone who has nothing yet.
  */
-export default function RecentWork({ title, types, origin, includeUnlabelled = false, limit = 6, onPickSearch, fallback = null }) {
+export default function RecentWork({
+  title, types, origin, includeUnlabelled = false, limit = 6, onPickSearch, examples = [], fallback = null,
+}) {
   const [rows, setRows] = useState(null); // null while loading
   const username = useMemo(storedUsername, []);
 
@@ -56,20 +58,28 @@ export default function RecentWork({ title, types, origin, includeUnlabelled = f
   }, [rows, onPickSearch, fromHere]);
 
   if (rows === null) return null;
-  if (cards.length === 0 && searches.length === 0) return fallback;
+
+  // One row of suggestions: the user's own searches, or examples until they have some.
+  const own = searches.length > 0;
+  const chips = own ? searches : (onPickSearch ? examples : []);
+  const chipRow = chips.length > 0 && (
+    <div className="vf-recent-searches">
+      <span>{own ? 'Search again' : 'Try one'}</span>
+      {chips.map((q) => (
+        <button key={q} type="button" onClick={() => onPickSearch(q)}>
+          {own && <ShellIcon name="retry" size={14} />}{q}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (cards.length === 0) {
+    return (chipRow || fallback) ? <section className="vf-recent" aria-label={title}>{chipRow}{fallback}</section> : null;
+  }
 
   return (
     <section className="vf-recent" aria-label={title}>
-      {searches.length > 0 && (
-        <div className="vf-recent-searches">
-          <span>Search again</span>
-          {searches.map((q) => (
-            <button key={q} type="button" onClick={() => onPickSearch(q)}>
-              <ShellIcon name="retry" size={14} />{q}
-            </button>
-          ))}
-        </div>
-      )}
+      {chipRow}
 
       {cards.length > 0 && (
         <>

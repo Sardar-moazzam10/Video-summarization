@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import SettingsTabs from '../components/settings/SettingsTabs.jsx';
-import ShellIcon from '../shell/ShellIcon.jsx';
 import '../components/settings/settings.css';
 import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
 import { extractErrorMessage } from '../utils/apiError.js';
@@ -87,11 +86,8 @@ const AccountInfoPage = () => {
         <aside className="vf-set-card vf-set-profile" aria-label="Profile summary">
           <div className="vf-set-avatar" aria-hidden="true">{fullName.charAt(0).toUpperCase()}</div>
           <p className="vf-set-name">{fullName}</p>
-          <p className="vf-set-handle">@{saved.username || username}</p>
-          <ul className="vf-set-facts">
-            <li><ShellIcon name="user" size={16} /><span>{stored.role === 'admin' ? 'Administrator' : 'Creator account'}</span></li>
-            {saved.email && <li><ShellIcon name="doc" size={16} /><span title={saved.email}>{saved.email}</span></li>}
-          </ul>
+          {/* Username and email are in the form beside this card; they are not repeated here. */}
+          <p className="vf-set-handle">{stored.role === 'admin' ? 'Administrator' : 'Creator account'}</p>
         </aside>
 
         <div className="vf-set-col">

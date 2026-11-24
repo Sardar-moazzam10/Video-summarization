@@ -43,7 +43,8 @@ describe('ReelStudioCard Component', () => {
 
     expect(await screen.findByText('Top Highlight Moment')).toBeInTheDocument();
     expect(screen.getByText('Adding Contact Info')).toBeInTheDocument();
-    expect(screen.getByText('VidFusion Shorts & Reels Studio')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio', { name: /Highlight|Contact/ })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Create reel' })).toBeInTheDocument();
   });
 
   test('toggles audio mode between original and voiceover', async () => {

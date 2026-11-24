@@ -86,7 +86,7 @@ export default function ReelsPage() {
       if (data.job_id) {
         // The search has done its job; the page opens fresh next time.
         clearSearch();
-        navigate(`/merged-player/${data.job_id}?tab=reels`);
+        navigate(`/reels/${data.job_id}`);
         return;
       }
       setSearchError(extractErrorMessage(data, 'Could not start. Please try again.'));
@@ -280,7 +280,7 @@ export default function ReelsPage() {
               const thumbs = source.video_ids.map(thumbUrl).filter(Boolean).slice(0, 3);
               return (
                 <li key={source.job_id} className="vf-lib-card">
-                  <Link className="vf-lib-open" to={`/merged-player/${source.job_id}?tab=reels`} aria-label={`Make a reel from ${source.title}`}>
+                  <Link className="vf-lib-open" to={`/reels/${source.job_id}`} aria-label={`Make a reel from ${source.title}`}>
                     <div className="vf-lib-media">
                       {thumbs.length ? (
                         <div className={`vf-lib-thumbs vf-lib-thumbs--${thumbs.length}`} aria-hidden="true">

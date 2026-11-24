@@ -160,3 +160,20 @@ button.rv-chapter:hover { border-color: var(--rv-purple); background: var(--rv-p
 
 /* RightsPanel carries its own top margin; align it with the Quality card beside it. */
 .rv-flush > * { margin-top: 0 !important; }
+
+/* A chip that opens a tab. */
+.rv-chip--btn { font: inherit; font-size: 12.5px; cursor: pointer; color: #8ecaff; border-color: rgba(88, 173, 255, 0.4); }
+.rv-chip--btn:hover { color: #fff; border-color: rgba(88, 173, 255, 0.75); }
+/* The summary sits beside the video and scrolls inside its card, so the two stay the same height. */
+.rv-sum { min-height: 0; display: flex; flex-direction: column; }
+.rv-sum h3 { margin: 0 0 12px; }
+.rv-sum .rv-prose { max-width: none; }
+@container (min-width: 980px) {
+  /* height 0 + min-height 100%: the card takes the row height the video sets, and never stretches it. */
+  .rv-hero.has-video .rv-glance { justify-content: flex-start; height: 0; min-height: 100%; overflow: hidden; }
+  .rv-hero.has-video .rv-sum { flex: 1; }
+  .rv-hero.has-video .rv-sum .rv-prose { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; }
+  .rv-hero.has-video .rv-sum .rv-prose p, .rv-hero.has-video .rv-sum .rv-prose p:first-child { font-size: 15.5px; line-height: 1.7; }
+}
+.rv-extras { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+.rv-hero[hidden] { display: none; }

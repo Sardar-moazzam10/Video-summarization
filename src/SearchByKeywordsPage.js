@@ -442,16 +442,6 @@ const SearchByKeywordsPage = () => {
             <button type="button" onClick={() => navigate('/search-by-title')}>Search by title →</button>
           </div>
 
-          {results.length === 0 && !loading && !hasSearched && (
-            <div className="vf-kw-ex">
-              <span>Try one</span>
-              {EXAMPLE_KEYWORDS.map((kw) => (
-                <button key={kw} type="button" onClick={() => { setKeyword(kw); runSearch(kw); }}>
-                  {kw}
-                </button>
-              ))}
-            </div>
-          )}
         </motion.header>
 
         {/* Error Banner */}
@@ -749,6 +739,7 @@ const SearchByKeywordsPage = () => {
             types={RECENT_TYPES}
             origin="keyword"
             onPickSearch={(q) => navigate(`/search/${encodeURIComponent(q)}`)}
+            examples={EXAMPLE_KEYWORDS}
             fallback={
           <PageGuide
             id="keyword"

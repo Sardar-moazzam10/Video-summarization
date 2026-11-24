@@ -17,12 +17,12 @@ const clock = (seconds) => {
 const licenseOf = (rights) => {
   const verified = rights?.verified_metadata;
   if (verified && (rights.youtube_license === 'creativeCommon' || rights.license_identifier?.includes('CC BY'))) {
-    return { tone: 'cc', short: 'CC BY', line: 'Creative Commons · credit required', detail: 'Verified Creative Commons Attribution (CC BY) on YouTube. Eligible by recorded rights; attribution required.' };
+    return { tone: 'cc', short: 'CC BY', detail: 'Verified Creative Commons Attribution (CC BY) on YouTube. Eligible by recorded rights; attribution required.' };
   }
   if (verified && rights.youtube_license === 'youtube') {
-    return { tone: 'std', short: 'Standard', line: 'Standard license · publishing not verified', detail: 'Standard YouTube License. Copyright restrictions may apply. Playback and summary allowed; publication or export not verified.' };
+    return { tone: 'std', short: 'Standard', detail: 'Standard YouTube License. Copyright restrictions may apply. Playback and summary allowed; publication or export not verified.' };
   }
-  return { tone: 'none', short: 'Unverified', line: 'Rights not verified', detail: 'Rights were not verified with YouTube.' };
+  return { tone: 'none', short: 'Unverified', detail: 'Rights were not verified with YouTube.' };
 };
 
 const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMerge }) => {
@@ -91,14 +91,20 @@ const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMer
           onError={() => setImgError(true)}
         />
         <span className="vc-shade" aria-hidden="true" />
-        <span className={`vc-lic vc-lic--${license.tone}`}>{license.short}</span>
+        <span className={`vc-lic vc-lic--${license.tone}`} title={license.detail}>{license.short}</span>
         {duration && <span className="vc-dur">{duration}</span>}
         {selectable && (
-          <span className={`vc-pick${isSelected ? ' is-on' : ''}`} aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <button
+            type="button"
+            className={`vc-pick${isSelected ? ' is-on' : ''}`}
+            aria-pressed={isSelected}
+            aria-label={`${isSelected ? 'Remove' : 'Select'} ${title}`}
+            onClick={(e) => { e.stopPropagation(); handleSelect(); }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="20 6 9 17 4 12"/>
             </svg>
-          </span>
+          </button>
         )}
       </div>
 
@@ -106,32 +112,10 @@ const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMer
       <div className="vc-body">
         <h3 className="vc-title" title={title}>{title}</h3>
         {channelTitle && <p className="vc-channel">{channelTitle}</p>}
-        <p className={`vc-rights vc-rights--${license.tone}`} title={license.detail}>{license.line}</p>
       </div>
 
       {/* Footer */}
       <div className="vc-footer vc-footer--row">
-        {selectable && (
-          <button
-            type="button"
-            className={`vc-select-btn ${isSelected ? 'vc-select-btn--active' : ''}`}
-            onClick={handleSelect}
-            aria-pressed={isSelected}
-          >
-            {isSelected ? (
-              <>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                Selected
-              </>
-            ) : (
-              <>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Add to summary
-              </>
-            )}
-          </button>
-        )}
-
         <button type="button" className="vc-btn vc-btn--ghost vc-btn--fit" onClick={handleWatchHere} disabled={loading}>
           {loading ? (
             <span className="vc-spinner" />

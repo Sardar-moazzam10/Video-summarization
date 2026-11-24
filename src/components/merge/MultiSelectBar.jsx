@@ -498,7 +498,7 @@ const MultiSelectBar = ({
                           <>
                             <span className="hidden sm:inline" aria-hidden="true">🚀</span>
                             <span>
-                              {count === 1 ? 'Summarize' : `Merge ${count} Videos`}
+                              {count === 1 ? 'Summarize' : `Summarize ${count} videos`}
                             </span>
                           </>
                         )}

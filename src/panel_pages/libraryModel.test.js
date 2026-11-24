@@ -135,6 +135,6 @@ describe('origins, reels and versions', () => {
 
   test('counts per origin, leaving unlabelled items out of every origin', () => {
     const cards = [{ origin: 'keyword' }, { origin: 'keyword' }, { origin: null }];
-    expect(countByOrigin(cards)).toEqual({ any: 3, search: 0, keyword: 2, discover: 0, reels: 0 });
+    expect(countByOrigin(cards)).toEqual({ any: 3, search: 0, keyword: 2, discover: 0 });
   });
 });

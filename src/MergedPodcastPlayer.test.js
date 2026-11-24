@@ -290,12 +290,11 @@ describe('MergedPodcastPlayer — unsupported-language historical result', () =>
     expect(await screen.findByText('Summary unavailable — unsupported transcript language')).toBeInTheDocument();
     expect(screen.queryByText('Your summary is ready')).not.toBeInTheDocument();
     expect(screen.getByText(/Hindi transcript detected, but an English transcript could not be generated/i)).toBeInTheDocument();
-    expect(screen.getByText('Sources Processed')).toBeInTheDocument();
-    expect(screen.queryByText('Videos Merged')).not.toBeInTheDocument();
     expect(screen.getByText('Quality Check Unavailable')).toBeInTheDocument();
     expect(screen.queryByText(/still playable/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Video Highlights')).not.toBeInTheDocument();
-    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3);
+    // No summary means no summary figures at all, rather than placeholders.
+    expect(screen.queryByText(/\d+ words/)).not.toBeInTheDocument();
   });
 });
 
@@ -477,7 +476,7 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
     await advance(2100); // first retry after 2 s backoff
     expect(calls).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText('Processing Failed')).not.toBeInTheDocument();
-    expect(screen.getByText('Transcribing video...')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Reading the transcripts');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
   });
 

@@ -20,6 +20,7 @@ const SearchByKeywordsPage = lazy(() => import('./SearchByKeywordsPage.js'));
 const TranscriptViewer = lazy(() => import('./TranscriptViewer.js'));
 const SuggestedPodcastsPage = lazy(() => import('./SuggestedPodcastsPage.js'));
 const ReelsPage = lazy(() => import('./ReelsPage.jsx'));
+const ReelStudioPage = lazy(() => import('./ReelStudioPage.jsx'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage.js'));
 const VerifyCodePage = lazy(() => import('./pages/VerifyCodePage.js'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage.js'));
@@ -115,6 +116,7 @@ const App = () => {
         <Route path="/transcript-viewer/:videoId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><TranscriptViewer /></ProtectedRoute>} />
         <Route path="/suggested-podcasts" element={<ProtectedRoute allowedRoles={['user', 'admin']}><SuggestedPodcastsPage /></ProtectedRoute>} />
         <Route path="/reels" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelsPage /></ProtectedRoute>} />
+        <Route path="/reels/:jobId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelStudioPage /></ProtectedRoute>} />
         <Route path="/video-player" element={<ProtectedRoute allowedRoles={['user', 'admin']}><VideoPlayerPage /></ProtectedRoute>} />
         <Route path="/video-player/:videoId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><VideoPlayerPage /></ProtectedRoute>} />
         <Route path="/merged-player/:mergeId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><MergedPodcastPlayer /></ProtectedRoute>} />
