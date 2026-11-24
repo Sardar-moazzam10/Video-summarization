@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
+import useSessionState from './utils/useSessionState.js';
 import { motion } from 'framer-motion';
 import { fetchTranscript } from './api.js';
 import { fetchVideos } from './youtubeApi.js';
@@ -10,15 +11,16 @@ const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
 
 const TranscriptViewer = () => {
   const { videoId: urlVideoId } = useParams();
-  const [videoId, setVideoId] = useState('');
-  const [transcript, setTranscript] = useState([]);
+  // Kept for the tab: a fetched transcript and the search that led to it survive leaving the page.
+  const [videoId, setVideoId] = useSessionState('transcript:videoId', '');
+  const [transcript, setTranscript] = useSessionState('transcript:segments', []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const [mode, setMode] = useState('link');
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState(null);
+  const [mode, setMode] = useSessionState('transcript:mode', 'link');
+  const [query, setQuery] = useSessionState('transcript:query', '');
+  const [results, setResults] = useSessionState('transcript:results', null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [watching, setWatching] = useState(null);

@@ -32,6 +32,7 @@ const renderAt = (path = '/transcript-viewer') =>
 beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   fetchTranscript.mockResolvedValue(LINES);
   authenticatedFetch.mockResolvedValue({ ok: true });
 });

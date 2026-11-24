@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
 import ReelPreviewModal from './ReelPreviewModal.jsx';
+import useSessionState from '../../utils/useSessionState.js';
 import './reel.css';
+
+// The preview link is signed for 15 minutes; a stored reel older than this would not play.
+const REEL_FRESH_MS = 14 * 60 * 1000;
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -21,11 +25,14 @@ const TINTS = [
 
 export default function ReelStudioCard({ mergeId, onAvailability }) {
   const [candidates, setCandidates] = useState([]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [audioMode, setAudioMode] = useState('original'); // 'original' or 'voiceover'
-  const [voiceLang, setVoiceLang] = useState('en');       // 'en', 'ur', 'hi'
+  // Choices and the finished reel are kept per summary, so leaving the page does not discard them.
+  const [selectedIdx, setSelectedIdx] = useSessionState(`reel:${mergeId}:clip`, 0);
+  const [audioMode, setAudioMode] = useSessionState(`reel:${mergeId}:audio`, 'original'); // 'original' or 'voiceover'
+  const [voiceLang, setVoiceLang] = useSessionState(`reel:${mergeId}:voice`, 'en');       // 'en', 'ur', 'hi'
   const [isRendering, setIsRendering] = useState(false);
-  const [renderedReel, setRenderedReel] = useState(null);
+  const [storedReel, setStoredReel] = useSessionState(`reel:${mergeId}:rendered`, null);
+  const renderedReel = storedReel && Date.now() - storedReel.savedAt < REEL_FRESH_MS ? storedReel.reel : null;
+  const setRenderedReel = (reel) => setStoredReel(reel ? { reel, savedAt: Date.now() } : null);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState(1);

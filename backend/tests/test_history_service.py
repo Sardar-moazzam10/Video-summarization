@@ -122,3 +122,23 @@ async def test_delete_accepts_the_iso_string_the_api_returned(service):
     assert await service.delete_history_item("sam", wire) is True
     assert await service.get_history("sam") == []
     assert await service.delete_history_item("sam", "not a date") is False
+
+
+@pytest.mark.asyncio
+async def test_a_started_summary_is_in_the_library_before_it_finishes(service):
+    await service.record_started_summary("sam", "job-9", ["a", "b"], "deep work")
+    rows = await service.get_history("sam")
+    assert len(rows) == 1
+    assert rows[0]["jobId"] == "job-9"
+    assert rows[0]["title"] == "Summary of 2 videos"
+    assert rows[0]["videoIds"] == ["a", "b"]
+    assert rows[0]["query"] == "deep work"
+
+
+@pytest.mark.asyncio
+async def test_recording_the_start_twice_keeps_one_entry_and_the_real_title(service):
+    await service.record_started_summary("sam", "job-9", ["a"])
+    await service.save_history(item(jobId="job-9", title="The real title"))
+    await service.record_started_summary("sam", "job-9", ["a"])
+    rows = await service.get_history("sam")
+    assert [r["title"] for r in rows] == ["The real title"]

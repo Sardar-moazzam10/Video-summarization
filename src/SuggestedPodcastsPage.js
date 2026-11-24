@@ -9,6 +9,7 @@ import { useToast } from './context/ToastContext.jsx';
 import './SuggestedPage.css';
 import { API_BASE_URL } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
+import useSessionState from './utils/useSessionState.js';
 
 const suggestedTopics = [
   'Technology', 'Entertainment', 'Health', 'Business', 'Sports',
@@ -50,11 +51,12 @@ const SuggestedPodcastsPage = () => {
   const location = useLocation();
   const token = localStorage.getItem('access_token') || '';
 
-  const [selectedTopic, setSelectedTopic] = useState('');
-  const [videos, setVideos] = useState([]);
+  // Kept for the tab, so leaving Discover and coming back does not throw away the results or the selection.
+  const [selectedTopic, setSelectedTopic] = useSessionState('discover:topic', '');
+  const [videos, setVideos] = useSessionState('discover:videos', []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [selectedForMerge, setSelectedForMerge] = useState([]);
+  const [selectedForMerge, setSelectedForMerge] = useSessionState('discover:selected', []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [customTopic, setCustomTopic] = useState('');
 
@@ -77,10 +79,12 @@ const SuggestedPodcastsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setSelectedTopic, setVideos, setSelectedForMerge]);
 
   useEffect(() => {
-    if (location.state?.topic) handleTopicClick(location.state.topic);
+    // Returning with Back replays the same topic; refetching would wipe the restored selection.
+    if (location.state?.topic && location.state.topic !== selectedTopic) handleTopicClick(location.state.topic);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state?.topic, handleTopicClick]);
 
   const handleToggleSelect = (videoId) => {
@@ -116,6 +120,7 @@ const SuggestedPodcastsPage = () => {
       });
       const data = await res.json();
       if (data.job_id) {
+        setSelectedForMerge([]);
         navigate(`/merged-player/${data.job_id}`);
       } else {
         setError(extractErrorMessage(data, 'Server error. Please retry.'));

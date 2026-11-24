@@ -453,6 +453,29 @@ class AuthService:
             )
         return True
 
+    async def record_started_summary(
+        self, username: str, job_id: str, video_ids: list, query: Optional[str] = None
+    ) -> None:
+        """Library entry written the moment a summary starts.
+
+        The browser used to be the only writer, so closing the tab before the job
+        finished lost the summary. Idempotency key: (username, job id). $setOnInsert
+        keeps a later, better title from the result page from being replaced.
+        """
+        count = len(video_ids)
+        entry = {
+            "title": f"Summary of {count} video{'s' if count != 1 else ''}",
+            "videoCount": count,
+            "videoIds": list(video_ids)[:5],
+            "query": query,
+            "timestamp": datetime.utcnow(),
+        }
+        await self.history.update_one(
+            {"username": username, "type": "merge", "jobId": job_id},
+            {"$setOnInsert": {k: v for k, v in entry.items() if v not in (None, "")}},
+            upsert=True,
+        )
+
     async def get_history(self, username: str) -> list:
         rows = await (
             self.history.find({"username": username}, {"_id": 0})

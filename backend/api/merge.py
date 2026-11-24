@@ -739,6 +739,18 @@ async def create_merge_job(
         job_doc["request_fingerprint"] = fingerprint
         await jobs_collection.insert_one(job_doc)
 
+    # In the owner's Library from the start, so the summary is never lost if the
+    # browser closes before it finishes. A failure here must not fail the job.
+    if current_user.get("username"):
+        try:
+            from ..services.auth_service import AuthService
+            await AuthService(await get_database()).record_started_summary(
+                current_user["username"], job.job_id, canonical_video_ids,
+                job.query or job.discovery_query,
+            )
+        except Exception:
+            logger.exception("Could not add job %s to the library", job.job_id)
+
     # Start background processing: Dispatch to Redis worker queue if available, with safe fallback
     enqueued = False
     if settings.REDIS_QUEUE_ENABLED:
