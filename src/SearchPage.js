@@ -7,6 +7,7 @@ import VideoList from './VideoList.js';
 import { fetchVideos } from './youtubeApi.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
 import './Background.css';
+import './search-page.css';
 import { API_BASE_URL } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
 import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
@@ -52,6 +53,7 @@ const SearchPage = () => {
   }, [selectedForMerge]);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [searchQuery, setSearchQuery] = useState(
     () => sessionStorage.getItem('normalSearchQuery') || ''
@@ -88,6 +90,7 @@ const SearchPage = () => {
     setErrorMsg('');
     setNoResults(false);
     setIsLoading(true);
+    setIsSearching(true);
 
     try {
       // Search YouTube with optional license filter and rights enrichment
@@ -116,6 +119,7 @@ const SearchPage = () => {
       setErrorMsg(e?.message || 'Failed to fetch videos. Please try again.');
     } finally {
       setIsLoading(false);
+      setIsSearching(false);
     }
   }, [username, token]);
 
@@ -232,154 +236,71 @@ const SearchPage = () => {
   };
 
   return (
-    <div className="min-h-screen text-white" style={{ background: '#000212' }}>
-      {/* Header */}
-      <motion.div className="pt-[var(--page-top,6rem)] pb-8 px-4"
-        initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-        <div className="max-w-3xl mx-auto text-center">
-          <motion.div
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium mb-6"
-            style={{ background: 'rgba(71,139,224,0.1)', border: '1px solid rgba(71,139,224,0.2)', color: '#478BE0' }}
-            initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.1 }}
-          >
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#478BE0', display: 'inline-block' }} />
-            AI Video Search
-          </motion.div>
+    <div className={`vf-sr${videos.length > 0 ? ' vf-sr--results' : ''}`}>
+      <motion.div className="vf-kw-hero"
+        initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+        <span className="vf-kw-pill"><b />AI video search</span>
+        <h1>Search &amp; Summarize</h1>
+        <p className="vf-kw-sub">
+          Find YouTube videos, select up to 5 sources, and get one AI-powered summary.
+        </p>
 
-          <motion.h1
-            className="text-4xl md:text-5xl font-bold mb-3"
-            style={{ letterSpacing: '-0.03em' }}
-            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}
-          >
-            Search &amp; Summarize
-          </motion.h1>
-          <motion.p
-            className="text-lg max-w-xl mx-auto"
-            style={{ color: 'rgba(255,255,255,0.6)' }}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }}
-          >
-            Find YouTube videos, select multiple sources, and get an AI-powered unified summary.
-          </motion.p>
-        </div>
-      </motion.div>
+        <SearchBar initialQuery={searchQuery} busy={isSearching} onSearch={(q) => handleSearch(q, licenseFilter)} />
 
-      {/* Search bar + mode tip + example chips */}
-      <motion.div className="px-4 pb-8"
-        initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-        <div className="max-w-2xl mx-auto" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <SearchBar initialQuery={searchQuery} onSearch={(q) => handleSearch(q, licenseFilter)} />
-
-          {/* License Filter Toggle */}
-          <div className="flex items-center justify-between px-1 text-xs">
-            <span className="text-dark-400 font-medium">Filter Reusable License:</span>
-            <div className="flex items-center gap-1 bg-dark-800/80 p-1 rounded-lg border border-dark-700">
-              <button
-                type="button"
-                data-testid="license-filter-all"
-                onClick={() => {
-                  setLicenseFilter('any');
-                  if (searchQuery) handleSearch(searchQuery, 'any');
-                }}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  licenseFilter === 'any'
-                    ? 'bg-accent-600/30 text-accent-300 border border-accent-500/40'
-                    : 'text-dark-400 hover:text-white'
-                }`}
-              >
-                All Videos
-              </button>
-              <button
-                type="button"
-                data-testid="license-filter-cc"
-                onClick={() => {
-                  setLicenseFilter('creativeCommon');
-                  if (searchQuery) handleSearch(searchQuery, 'creativeCommon');
-                }}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  licenseFilter === 'creativeCommon'
-                    ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
-                    : 'text-dark-400 hover:text-white'
-                }`}
-              >
-                ⚖️ Creative Commons (CC BY)
-              </button>
-            </div>
-          </div>
-
-          {/* Mode distinction tip */}
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            padding: '10px 16px', flexWrap: 'wrap', gap: 8,
-            background: 'rgba(71,139,224,0.05)',
-            border: '1px solid rgba(71,139,224,0.1)',
-            borderRadius: 12,
-          }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>
-              <span>📌</span>
-              <span>Searches YouTube by <strong style={{ color: 'rgba(255,255,255,0.65)', fontWeight: 600 }}>video title or topic</strong> — returns full video list</span>
-            </span>
+        <div className="vf-sr-lic">
+          <span id="vf-sr-lic-label">Filter by reusable license</span>
+          <div className="vf-sr-chips" role="group" aria-labelledby="vf-sr-lic-label">
             <button
-              className="tap-target"
-              onClick={() => navigate('/search-by-keywords')}
-              style={{
-                background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-                fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: '#478BE0',
-                display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap',
+              type="button"
+              data-testid="license-filter-all"
+              className="vf-sr-chip"
+              aria-pressed={licenseFilter === 'any'}
+              onClick={() => {
+                setLicenseFilter('any');
+                if (searchQuery) handleSearch(searchQuery, 'any');
               }}
             >
-              Search inside transcripts
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              All videos
+            </button>
+            <button
+              type="button"
+              data-testid="license-filter-cc"
+              className="vf-sr-chip"
+              aria-pressed={licenseFilter === 'creativeCommon'}
+              onClick={() => {
+                setLicenseFilter('creativeCommon');
+                if (searchQuery) handleSearch(searchQuery, 'creativeCommon');
+              }}
+            >
+              Creative Commons (CC BY)
             </button>
           </div>
-
-          {/* Example query chips — visible only before any search */}
-          {videos.length === 0 && !isLoading && (
-            <div>
-              <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', marginBottom: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                Popular searches
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {EXAMPLE_QUERIES.map((q) => (
-                  <button
-                    key={q}
-                    onClick={() => handleSearch(q)}
-                    style={{
-                      padding: '7px 14px',
-                      background: 'rgba(255,255,255,0.03)',
-                      border: '1px solid rgba(255,255,255,0.08)',
-                      borderRadius: 9999,
-                      color: 'rgba(255,255,255,0.6)',
-                      fontSize: 12.5,
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      transition: 'all 0.2s',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'rgba(71,139,224,0.1)';
-                      e.currentTarget.style.borderColor = 'rgba(71,139,224,0.25)';
-                      e.currentTarget.style.color = '#78b9ff';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
-                      e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
-                      e.currentTarget.style.color = 'rgba(255,255,255,0.5)';
-                    }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
+
+        <div className="vf-kw-info">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+          </svg>
+          <span>Searches YouTube by <b>video title or topic</b> and returns the full video list</span>
+          <button type="button" onClick={() => navigate('/search-by-keywords')}>Search inside transcripts →</button>
+        </div>
+
+        {videos.length === 0 && !isLoading && (
+          <div className="vf-kw-ex">
+            <span>Try one</span>
+            {EXAMPLE_QUERIES.map((q) => (
+              <button key={q} type="button" onClick={() => handleSearch(q, licenseFilter)}>{q}</button>
+            ))}
+          </div>
+        )}
       </motion.div>
 
       {/* Error banner */}
       <AnimatePresence>
         {errorMsg && (
           <motion.div
-            className="max-w-2xl mx-auto px-4 mb-6"
+            className="max-w-2xl mx-auto mb-6"
+            role="alert"
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8 }}
@@ -405,13 +326,11 @@ const SearchPage = () => {
       </AnimatePresence>
 
       {/* Results */}
-      <div className="px-4 pb-36">
+      <div className="pb-36">
         {isLoading && !videos.length ? (
-          <div className="flex justify-center py-20">
-            <motion.div className="w-10 h-10 rounded-full"
-              style={{ border: '3px solid rgba(71,139,224,0.2)', borderTopColor: '#478BE0' }}
-              animate={{ rotate: 360 }} transition={{ duration: 0.9, repeat: Infinity, ease: 'linear' }} />
-          </div>
+          <ul className="vf-sr-skel" role="status" aria-label="Searching videos">
+            {Array.from({ length: 6 }, (_, i) => <li key={i}><div /><span /><span /></li>)}
+          </ul>
         ) : noResults ? (
           <motion.div className="text-center py-20" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}>
             <div className="text-6xl mb-4">🔍</div>
@@ -478,29 +397,11 @@ const SearchPage = () => {
             />
           </>
         ) : !isLoading ? (
-          <motion.div className="text-center py-16" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24, maxWidth: 480, margin: '0 auto' }}>
-              {[
-                { icon: '🔍', step: '01', title: 'Search a topic or title', desc: 'Type any YouTube video title or subject — e.g. "Andrew Huberman sleep"' },
-                { icon: '☑️', step: '02', title: 'Select multiple videos', desc: 'Click any result card to add it to your selection (up to 5 sources)' },
-                { icon: '⚡', step: '03', title: 'Generate AI summary', desc: 'Get chapters, key takeaways, and a highlight reel in the original voices' },
-              ].map((s, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 16, textAlign: 'left', width: '100%' }}>
-                  <div style={{
-                    width: 40, height: 40, borderRadius: 12, flexShrink: 0,
-                    background: 'rgba(71,139,224,0.08)', border: '1px solid rgba(71,139,224,0.15)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
-                  }}>
-                    {s.icon}
-                  </div>
-                  <div>
-                    <p style={{ margin: '0 0 3px', fontSize: 14, fontWeight: 600, color: 'rgba(255,255,255,0.7)' }}>{s.title}</p>
-                    <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.6)', lineHeight: 1.5 }}>{s.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </motion.div>
+          <ol className="vf-sr-steps" aria-label="How it works">
+            <li><i>1</i><div><b>Search a topic or title</b><span>Type any YouTube video title or subject, for example “Andrew Huberman sleep”.</span></div></li>
+            <li><i>2</i><div><b>Select your videos</b><span>Click a result card to add it to your selection, up to 5 sources.</span></div></li>
+            <li><i>3</i><div><b>Generate the summary</b><span>Get chapters, key takeaways and a highlight reel in the original voices.</span></div></li>
+          </ol>
         ) : null}
       </div>
 
