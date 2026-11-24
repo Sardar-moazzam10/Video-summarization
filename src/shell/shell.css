@@ -159,6 +159,8 @@
    dead band above the content. Public pages keep their original defaults. */
 .vfs-main { --page-top: 32px; }
 @media (max-width: 760px) { .vfs-main { --page-top: 20px; } }
+/* No top bar to clear in the shell, so sticky panels on the result page pin to the top. */
+.vfs-main .rv { --rv-sticky-top: 0px; }
 
 /* Account / admin pages carried their own sidebar; the shell menu already has those links. */
 .vfs-main .panel-sidebar, .vfs-main .user-sidebar, .vfs-main .admin-sidebar { display: none; }
