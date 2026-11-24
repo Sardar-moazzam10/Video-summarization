@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60
+    # Login/signup/reset attempts per IP per minute (separate bucket).
+    AUTH_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1)
 
     # CORS
     ALLOWED_ORIGINS: List[str] = [
@@ -146,6 +148,15 @@ class Settings(BaseSettings):
     # skipping Whisper prevents hanging CPU cores for 15 minutes before an abort.
     MAX_WHISPER_AUDIO_DURATION_SECONDS: float = Field(default=1200.0, gt=0)
 
+    # After YouTube refuses caption requests (IpBlocked), stop asking for this long.
+    # Retrying while blocked tends to prolong the block. 0 disables the pause.
+    YOUTUBE_BLOCK_COOLDOWN_SECONDS: float = Field(default=300.0, ge=0)
+
+    # Optional proxy (http://user:pass@host:port) for YouTube caption and metadata
+    # requests only. Blank = connect directly. Never used for video/audio downloads,
+    # which are large and usually billed per GB on proxy plans.
+    YOUTUBE_PROXY_URL: str = ""
+
     # =====================================================
     # DURATION PROFILES
     # =====================================================
@@ -154,6 +165,10 @@ class Settings(BaseSettings):
     # 30 = "Comprehensive Summary". One duration-aware optimizer serves every
     # mode (see coverage_selector.select_segments) — only the budget changes.
     MAX_DURATION_MINUTES: int = 30
+    # Summaries one user may have running at once; enforced in create_merge_job.
+    MAX_ACTIVE_JOBS_PER_USER: int = Field(default=3, ge=1)
+    # Merge jobs the API process may run itself when no ARQ worker is alive.
+    MAX_INPROCESS_MERGE_JOBS: int = Field(default=1, ge=1)
 
     # =====================================================
     # SEMANTIC SEGMENT SELECTION

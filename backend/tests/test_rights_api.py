@@ -59,30 +59,36 @@ def test_youtube_search_license_filtering_and_enrichment():
             return mock_videos_resp
         return mock_search_resp
 
-    with patch("httpx.AsyncClient.get", side_effect=mock_get):
-        response = client.get(
-            "/api/v1/youtube/search?q=calculus&license=creativeCommon&include_rights=true"
-        )
-        assert response.status_code == 200
-        items = response.json()["items"]
-        assert len(items) == 2
-        assert [url.rsplit("/", 1)[-1] for url, _ in requests] == ["search", "videos"]
-        
-        # Verify CC item has verified rights
-        cc_item = items[0]
-        assert cc_item["rights"]["youtube_license"] == "creativeCommon"
-        assert cc_item["rights"]["license_identifier"] == "CC BY (YouTube)"
-        assert cc_item["rights"]["verified_metadata"] is True
-        assert cc_item["rights"]["attribution_required"] is True
-        assert cc_item["duration_seconds"] == 1200.0
+    # Search requires a signed-in user (see test_youtube_search_auth.py).
+    app.dependency_overrides[get_current_user] = lambda: {"sub": "searcher", "role": "user"}
+    try:
+        with patch("httpx.AsyncClient.get", side_effect=mock_get):
+            response = client.get(
+                "/api/v1/youtube/search?q=calculus&license=creativeCommon&include_rights=true"
+            )
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
 
-        # Verify Standard item
-        std_item = items[1]
-        assert std_item["rights"]["youtube_license"] == "youtube"
-        assert std_item["rights"]["license_identifier"] == "YouTube Standard"
-        assert std_item["rights"]["verified_metadata"] is True
-        assert std_item["rights"]["attribution_required"] is False
-        assert std_item["duration_seconds"] == 3600.0
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 2
+    assert [url.rsplit("/", 1)[-1] for url, _ in requests] == ["search", "videos"]
+    
+    # Verify CC item has verified rights
+    cc_item = items[0]
+    assert cc_item["rights"]["youtube_license"] == "creativeCommon"
+    assert cc_item["rights"]["license_identifier"] == "CC BY (YouTube)"
+    assert cc_item["rights"]["verified_metadata"] is True
+    assert cc_item["rights"]["attribution_required"] is True
+    assert cc_item["duration_seconds"] == 1200.0
+
+    # Verify Standard item
+    std_item = items[1]
+    assert std_item["rights"]["youtube_license"] == "youtube"
+    assert std_item["rights"]["license_identifier"] == "YouTube Standard"
+    assert std_item["rights"]["verified_metadata"] is True
+    assert std_item["rights"]["attribution_required"] is False
+    assert std_item["duration_seconds"] == 3600.0
 
 
 def test_rights_attestation_endpoint():

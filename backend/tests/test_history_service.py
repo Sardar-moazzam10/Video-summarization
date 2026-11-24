@@ -1,0 +1,124 @@
+"""Library history: one entry per summary/video/query, newest first, bounded.
+
+Uses a throwaway database on the local Mongo (dropped afterwards); skipped when
+Mongo is not reachable. No models or network needed.
+"""
+import uuid
+from datetime import datetime, timedelta
+
+import pytest
+import pytest_asyncio
+from pydantic import ValidationError
+
+from backend.models.user import HistoryItem
+from backend.services import auth_service
+from backend.services.auth_service import AuthService
+
+MONGO_URI = "mongodb://127.0.0.1:27017"
+NOW = datetime(2026, 11, 24, 12, 0, 0)
+
+
+@pytest_asyncio.fixture
+async def service():
+    from motor.motor_asyncio import AsyncIOMotorClient
+
+    client = AsyncIOMotorClient(MONGO_URI, serverSelectionTimeoutMS=2000)
+    try:
+        await client.admin.command("ping")
+    except Exception:
+        client.close()
+        pytest.skip("local MongoDB not reachable")
+    name = f"vidfusion_test_{uuid.uuid4().hex[:10]}"
+    yield AuthService(client[name])
+    await client.drop_database(name)
+    client.close()
+
+
+def item(**kw):
+    base = {"username": "sam", "type": "merge", "jobId": "job-1", "title": "A talk",
+            "videoCount": 1, "videoIds": ["abc"], "timestamp": NOW}
+    base.update(kw)
+    return base
+
+
+@pytest.mark.asyncio
+async def test_revisiting_a_summary_updates_one_entry(service):
+    await service.save_history(item())
+    await service.save_history(item(timestamp=NOW + timedelta(minutes=5), title="A talk (again)"))
+    rows = await service.get_history("sam")
+    assert len(rows) == 1
+    assert rows[0]["title"] == "A talk (again)"
+
+
+@pytest.mark.asyncio
+async def test_each_kind_has_its_own_key(service):
+    await service.save_history(item())
+    await service.save_history(item(type="watch", videoId="abc", jobId=None))
+    await service.save_history(item(type="watch", videoId="abc", jobId=None))
+    await service.save_history(item(type="search", query="stress", videoId=None, jobId=None))
+    await service.save_history(item(type="search", query="stress", videoId=None, jobId=None))
+    rows = await service.get_history("sam")
+    assert sorted(r["type"] for r in rows) == ["merge", "search", "watch"]
+
+
+@pytest.mark.asyncio
+async def test_newest_first_and_users_are_isolated(service):
+    await service.save_history(item(jobId="old", timestamp=NOW))
+    await service.save_history(item(jobId="new", timestamp=NOW + timedelta(hours=1)))
+    await service.save_history(item(username="other", jobId="theirs"))
+    rows = await service.get_history("sam")
+    assert [r["jobId"] for r in rows] == ["new", "old"]
+
+
+@pytest.mark.asyncio
+async def test_legacy_duplicates_collapse_to_the_newest(service):
+    # Rows written before upserts existed: same job saved three times.
+    for minutes in (0, 10, 20):
+        await service.history.insert_one(item(timestamp=NOW + timedelta(minutes=minutes), title=f"v{minutes}"))
+    rows = await service.get_history("sam")
+    assert len(rows) == 1 and rows[0]["title"] == "v20"
+
+
+@pytest.mark.asyncio
+async def test_read_is_bounded(service, monkeypatch):
+    monkeypatch.setattr(auth_service, "HISTORY_LIMIT", 5)
+    for n in range(12):
+        await service.history.insert_one(item(jobId=f"j{n}", timestamp=NOW + timedelta(minutes=n)))
+    rows = await service.get_history("sam")
+    assert [r["jobId"] for r in rows] == ["j11", "j10", "j9", "j8", "j7"]
+
+
+@pytest.mark.asyncio
+async def test_delete_one_and_clear(service):
+    await service.save_history(item(jobId="a"))
+    await service.save_history(item(jobId="b", timestamp=NOW + timedelta(minutes=1)))
+    assert await service.delete_history_item("sam", NOW) is True
+    assert [r["jobId"] for r in await service.get_history("sam")] == ["b"]
+    assert await service.clear_history("sam") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_blank_title_does_not_erase_a_saved_one(service):
+    await service.save_history(item(type="watch", videoId="abc", jobId=None, title="Real title"))
+    await service.save_history(item(type="watch", videoId="abc", jobId=None, title="",
+                                    timestamp=NOW + timedelta(minutes=3)))
+    rows = await service.get_history("sam")
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Real title"
+    assert rows[0]["timestamp"] == NOW + timedelta(minutes=3)
+
+
+def test_source_video_ids_are_capped_at_five():
+    HistoryItem(username="sam", type="merge", jobId="j", videoIds=list("abcde"))
+    with pytest.raises(ValidationError):
+        HistoryItem(username="sam", type="merge", jobId="j", videoIds=list("abcdef"))
+
+
+@pytest.mark.asyncio
+async def test_delete_accepts_the_iso_string_the_api_returned(service):
+    # Regression: the browser sends back "2026-11-24T12:00:00.000000", Mongo holds a datetime.
+    await service.save_history(item(jobId="a"))
+    wire = (await service.get_history("sam"))[0]["timestamp"].isoformat()
+    assert await service.delete_history_item("sam", wire) is True
+    assert await service.get_history("sam") == []
+    assert await service.delete_history_item("sam", "not a date") is False

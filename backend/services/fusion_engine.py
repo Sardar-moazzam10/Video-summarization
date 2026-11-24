@@ -675,17 +675,17 @@ class FusionEngine:
             parts.append(text)
 
         narrative = "\n\n".join(parts)
-        last_index = -1
+        # Walk a cursor forward so a sentence that legitimately repeats
+        # ("Thank you." in two videos) is matched to its own occurrence, not the first.
+        cursor = 0
         for sentence in ordered_sentences:
             marker = sentence.text.strip()
             if not marker:
                 continue
-            index = narrative.find(marker)
+            index = narrative.find(marker, cursor)
             if index < 0:
-                raise ValueError(f"selected evidence marker missing from narrative: {marker}")
-            if index < last_index:
-                raise ValueError("selected evidence narrative order does not match canonical surviving manifest order")
-            last_index = index
+                raise ValueError(f"selected evidence marker missing or out of order in narrative: {marker}")
+            cursor = index + len(marker)
         return narrative
 
     def _detect_conflicts(

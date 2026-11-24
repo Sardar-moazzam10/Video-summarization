@@ -1,77 +1,100 @@
+# Secrets come from .env (gitignored) via env_file; values under `environment`
+# override it so containers reach mongo/redis by service name.
+# yt-dlp cookies are NOT in the image. To use them, add the override file:
+#   docker compose -f docker-compose.yml -f docker-compose.cookies.yml up -d
+
+x-app-common: &app-common
+  build: .
+  env_file: .env
+  volumes:
+    - audio_cache:/app/audio_cache
+    - faiss_index:/app/faiss_index
+
+x-mongo-env: &mongo-env
+  MONGODB_URI: mongodb://mongo:27017/
+  MONGODB_DATABASE: video-summarizer
+
+x-redis-env: &redis-env
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_URL: redis://redis:6379/0
+
 services:
   app:
-    build: .
+    <<: *app-common
     ports:
       - "8000:8000"
     environment:
-      - MONGODB_URI=mongodb://mongo:27017/
-      - MONGODB_DATABASE=video-summarizer
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_URL=redis://redis:6379/0
-      - SEPARATE_OUTPUT_WORKERS_ENABLED=true
+      <<: [*mongo-env, *redis-env]
+      SEPARATE_OUTPUT_WORKERS_ENABLED: "true"
     depends_on:
-      - mongo
-      - redis
-    volumes:
-      - audio_cache:/app/audio_cache
-      - faiss_index:/app/faiss_index
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s # ~2 GB of models load on cold start
 
   text-worker:
-    build: .
+    <<: *app-common
     command: ["python", "-m", "backend.workers.text_worker"]
-    environment:
-      - MONGODB_URI=mongodb://mongo:27017/
-      - MONGODB_DATABASE=video-summarizer
+    restart: unless-stopped
+    environment: *mongo-env
     depends_on:
-      - mongo
-    volumes:
-      - audio_cache:/app/audio_cache
-      - faiss_index:/app/faiss_index
+      mongo:
+        condition: service_healthy
 
   video-worker:
-    build: .
+    <<: *app-common
     command: ["python", "-m", "backend.workers.video_worker"]
-    environment:
-      - MONGODB_URI=mongodb://mongo:27017/
-      - MONGODB_DATABASE=video-summarizer
+    restart: unless-stopped
+    environment: *mongo-env
     depends_on:
-      - mongo
-    volumes:
-      - audio_cache:/app/audio_cache
-      - faiss_index:/app/faiss_index
+      mongo:
+        condition: service_healthy
 
   merge-worker:
-    build: .
+    <<: *app-common
     command: ["python", "-m", "backend.workers.merge_worker"]
+    restart: unless-stopped
     environment:
-      - MONGODB_URI=mongodb://mongo:27017/
-      - MONGODB_DATABASE=video-summarizer
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_URL=redis://redis:6379/0
+      <<: [*mongo-env, *redis-env]
     depends_on:
-      - mongo
-      - redis
-    volumes:
-      - audio_cache:/app/audio_cache
-      - faiss_index:/app/faiss_index
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Loopback only: reachable from the host for local dev, not from the network.
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   mongo:
     image: mongo:7
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   mongo_data:

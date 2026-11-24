@@ -275,6 +275,9 @@ def _split_sentences(text: str) -> List[str]:
             if len(_words(sentence)) >= 5]
 
 
+_NARRATIVE_MIN_KEPT_FRACTION = 0.6
+
+
 def refine_narrative_summary(text: str, limit: int = 8) -> str:
     """Keep complete, source-attested event statements from BART output.
 
@@ -299,6 +302,12 @@ def refine_narrative_summary(text: str, limit: int = 8) -> str:
             candidates.append((index, sentence, score))
     if len(candidates) < 3:
         return text
+    # The event filter is meant to trim dialogue, not to discard most of the summary:
+    # when it would, the requested length is not honoured (a 25-minute request came
+    # back as ~90 of 432 words), so show the full, already grounded BART text.
+    kept_words = sum(len(_words(sentence)) for _i, sentence, _s in candidates)
+    if kept_words < _NARRATIVE_MIN_KEPT_FRACTION * max(1, len(_words(text))):
+        return text
     if len(candidates) > limit:
         ranked = sorted(candidates, key=lambda item: (-item[2], item[0]))[:limit]
         candidates = sorted(ranked, key=lambda item: item[0])
@@ -318,7 +327,7 @@ def _narrative_chapters(sentences: Sequence[str]) -> List[Dict[str, Any]]:
             label = " ".join(_words(group[0])[:6])
         clean_text = sanitize_summary_text(" ".join(group))
         chapters.append({
-            "title": label.title()[:80],
+            "title": chapter_label(label)[:80],
             "text": clean_text,
             "timestamp_seconds": None,
             "timestamp_label": None,
@@ -383,14 +392,36 @@ def _valid_topic(label: str) -> bool:
     return not all(len(word) <= 3 for word in words)
 
 
+_WORD_WITH_APOSTROPHES = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
+
+
+def _collapse_repeated_words(text: str) -> str:
+    """"Vulnerability Pushed Pushed" -> "Vulnerability Pushed" (keyphrase extraction can repeat a word)."""
+    out: List[str] = []
+    for word in text.split():
+        if not out or out[-1].casefold() != word.casefold():
+            out.append(word)
+    return " ".join(out)
+
+
+def chapter_label(text: str) -> str:
+    return title_case(_collapse_repeated_words(text))
+
+
+def title_case(text: str) -> str:
+    """str.title() capitalises after every apostrophe ("don't" -> "Don'T"); this keeps
+    contractions and possessives intact."""
+    return _WORD_WITH_APOSTROPHES.sub(lambda m: m.group(0)[0].upper() + m.group(0)[1:].lower(), text)
+
+
 def _chapter_title(blocks: Sequence[ContentBlock]) -> str:
     concepts = [concept.strip() for block in blocks for concept in block.concepts if concept.strip()]
     for concept in concepts:
         if _valid_topic(concept):
-            return concept[:80].title()
+            return chapter_label(concept[:80])
     label = topic_keyphrase([block.clean_text for block in blocks])
     if _valid_topic(label):
-        return label[:80].title()
+        return chapter_label(label[:80])
     words = _words(blocks[0].clean_text)[:7] if blocks else []
     return " ".join(words).strip().capitalize() or "Selected highlights"
 
@@ -489,15 +520,19 @@ def enrich_summary(
     style: str,
     embedder=None,
     timings: Optional[Dict[str, float]] = None,
+    narrative_sentence_limit: int = 8,
 ):
-    """Build global extractive TLDR, takeaways/events, chapters, and topics."""
+    """Build global extractive TLDR, takeaways/events, chapters, and topics.
+
+    narrative_sentence_limit bounds how many sentences a narrative summary keeps; it
+    must scale with the requested length or every duration collapses to ~8 sentences."""
     from ..models.job import RichOutput
 
     timings = timings if timings is not None else {}
     total_started = perf_counter()
     summary_text = sanitize_summary_text(summary_text)
     if plan and plan.content_type == "narrative":
-        summary_text = refine_narrative_summary(summary_text)
+        summary_text = refine_narrative_summary(summary_text, limit=narrative_sentence_limit)
     sentences = _split_sentences(summary_text)
     if not sentences:
         return RichOutput(summary=summary_text, style_applied=style), []

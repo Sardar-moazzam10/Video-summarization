@@ -19,12 +19,14 @@ from typing import Any, Dict, List, Literal, Optional, Callable, Awaitable
 import asyncio
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
+import hashlib
 import os
 from time import perf_counter
 from pydantic import BaseModel, Field
 
 from ..models.job import (
+    MAX_SOURCE_VIDEOS,
     MergeJobCreate,
     MergeJob,
     MergeJobResponse,
@@ -42,8 +44,8 @@ from ..services.duration_profiles import (
     DURATION_PROFILES, get_all_profiles, get_profile,
 )
 from ..services.media_probe import format_duration, get_durations
-from ..services.job_recovery import ARQ_EXECUTION_MODE
-from ..services.transcript_service import extract_video_id
+from ..services.job_recovery import ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL
+from ..services.transcript_service import extract_video_id, _BARE_ID_PATTERN
 from ..services.fusion_engine import get_fusion_engine
 from ..core.database import get_database
 from ..core.config import get_settings
@@ -106,6 +108,57 @@ def _generate_local_enrichment(summary_text: str, style: str, content_plan=None,
 # =====================================================
 _active_jobs: Dict[str, MergeJob] = {}
 
+_create_locks: Dict[str, asyncio.Lock] = {}
+
+
+_inprocess_slots: Optional[asyncio.Semaphore] = None
+
+
+async def _run_in_process(job_id: str) -> None:
+    """In-API fallback when no ARQ worker is alive.
+
+    Each job loads transcripts, embeddings and ffmpeg in the API's own memory; an
+    unbounded number of them OOM-kills the API and every in-flight job with it,
+    so only MAX_INPROCESS_MERGE_JOBS run at once and the rest wait as 'pending'.
+    """
+    global _inprocess_slots
+    if _inprocess_slots is None:
+        _inprocess_slots = asyncio.Semaphore(settings.MAX_INPROCESS_MERGE_JOBS)
+    if _inprocess_slots.locked():
+        jobs_collection = await get_jobs_collection()
+        await jobs_collection.update_one(
+            {"job_id": job_id},
+            {"$set": {
+                "stage_message": "Waiting for another summary to finish before starting.",
+                "updated_at": datetime.utcnow(),
+            }},
+        )
+    async with _inprocess_slots:
+        # No in-memory retention sleep here: it would hold the slot for minutes
+        # after the job is done. Status reads fall back to Mongo.
+        await process_merge_job(job_id, retain_seconds=0)
+
+
+def _create_lock_for(user_id: str) -> asyncio.Lock:
+    return _create_locks.setdefault(user_id, asyncio.Lock())
+
+
+def _request_fingerprint(user_id, video_ids, request, intent, reel_seconds) -> str:
+    """Idempotency key: the same user asking for the same summary of the same sources."""
+    payload = {
+        "user": user_id,
+        "videos": sorted(video_ids),
+        "minutes": request.target_duration_minutes,
+        "style": getattr(request, "style", None),
+        "audio": request.generate_audio,
+        "video": request.generate_video,
+        "reel_seconds": reel_seconds,
+        "scope": intent.get("summary_scope"),
+        "query": intent.get("summary_query"),
+        "keywords": sorted(intent.get("selected_keywords") or []),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
 
 def _component_state(value, *, default_status=ComponentStatus.QUEUED) -> OutputComponentState:
     """Read new component state while remaining compatible with old job rows."""
@@ -114,6 +167,15 @@ def _component_state(value, *, default_status=ComponentStatus.QUEUED) -> OutputC
     if isinstance(value, dict):
         return OutputComponentState.model_validate(value)
     return OutputComponentState(status=default_status)
+
+
+def _source_titles(job_data: dict) -> Dict[str, str]:
+    """video_id -> title from the job's rights snapshot ({"sources": [{"source_id", "title"}]})."""
+    titles: Dict[str, str] = {}
+    for src in ((job_data.get("rights_snapshot") or {}).get("sources") or []):
+        if isinstance(src, dict) and src.get("source_id") and src.get("title"):
+            titles[src["source_id"]] = src["title"]
+    return titles
 
 
 def _output_state_payload(value) -> Dict[str, Any]:
@@ -475,8 +537,8 @@ async def get_video_durations(
     if not raw_ids:
         raise HTTPException(400, "At least one video_id is required")
     unique_ids = list(dict.fromkeys(raw_ids))
-    if len(unique_ids) > 10:
-        raise HTTPException(400, "Maximum 10 videos allowed")
+    if len(unique_ids) > MAX_SOURCE_VIDEOS:
+        raise HTTPException(400, f"Maximum {MAX_SOURCE_VIDEOS} videos allowed")
 
     # Combined, because _allocate_budgets splits the reel across every source
     # in proportion to its length — the material available is the pool, not
@@ -530,11 +592,8 @@ async def create_merge_job(
     The job will be processed in the background.
     Use GET /merge/{job_id} to check status.
     """
-    # Validate video count
-    if len(request.video_ids) < 1:
-        raise HTTPException(400, "At least 1 video required")
-    if len(request.video_ids) > 10:
-        raise HTTPException(400, "Maximum 10 videos allowed")
+    # MergeJobCreate already enforces 1..MAX_SOURCE_VIDEOS ids (422 otherwise);
+    # deduplication can only shrink the list, so only the lower bound remains.
     # Deduplicate video IDs.
     clean_ids = list(dict.fromkeys(
         video_id for value in request.video_ids
@@ -542,8 +601,16 @@ async def create_merge_job(
     ))
     if len(clean_ids) < 1:
         raise HTTPException(400, "At least 1 valid video required")
-    if len(clean_ids) > 10:
-        raise HTTPException(400, "Maximum 10 videos allowed")
+    # extract_video_id passes unrecognised text through untouched; reject it here
+    # instead of spending a yt-dlp probe (~17s) to learn it is not a video.
+    malformed = [v for v in clean_ids if not _BARE_ID_PATTERN.match(v)]
+    if malformed:
+        raise HTTPException(422, detail={
+            "code": "INVALID_VIDEO_ID",
+            "error_code": "INVALID_VIDEO_ID",
+            "message": "One or more video links or IDs are not valid YouTube videos.",
+            "invalid_video_ids": malformed[:5],
+        })
 
     # Do not hard-reject a non-English caption transcript at create-time.
     # The implementation may still normalize it to canonical English via the
@@ -634,11 +701,43 @@ async def create_merge_job(
         text_component=OutputComponentState(status=ComponentStatus.QUEUED),
     )
 
-    # Store in memory and database
-    _active_jobs[job.job_id] = job
-
     jobs_collection = await get_jobs_collection()
-    await jobs_collection.insert_one(job.model_dump())
+    user_id = current_user["sub"]
+    fingerprint = _request_fingerprint(user_id, canonical_video_ids, request, intent, reel_seconds)
+
+    # Serialised per user so simultaneous identical POSTs cannot all pass the
+    # check before the first insert lands. Process-local: with several API
+    # instances the cap is best-effort, the idempotency key still holds per job.
+    # A job that has not reported progress within the worker hard-timeout is dead;
+    # it must not lock its owner out.
+    live_since = datetime.utcnow() - timedelta(seconds=ARQ_ORPHAN_AFTER_SECONDS)
+    live_filter = {"user_id": user_id, "status": {"$in": NON_TERMINAL}, "updated_at": {"$gte": live_since}}
+    async with _create_lock_for(user_id):
+        existing = await jobs_collection.find_one(
+            {**live_filter, "request_fingerprint": fingerprint},
+            {"job_id": 1},
+        )
+        if existing:
+            logger.info("Duplicate active request for user; returning existing job %s", existing["job_id"])
+            return await get_job_status(existing["job_id"], current_user)
+
+        active_count = await jobs_collection.count_documents(live_filter)
+        if active_count >= settings.MAX_ACTIVE_JOBS_PER_USER:
+            raise HTTPException(429, detail={
+                "code": "TOO_MANY_ACTIVE_JOBS",
+                "error_code": "TOO_MANY_ACTIVE_JOBS",
+                "message": (
+                    f"You already have {active_count} summaries in progress. "
+                    "Wait for one to finish before starting another."
+                ),
+                "max_active_jobs": settings.MAX_ACTIVE_JOBS_PER_USER,
+            })
+
+        # Store in memory and database
+        _active_jobs[job.job_id] = job
+        job_doc = job.model_dump()
+        job_doc["request_fingerprint"] = fingerprint
+        await jobs_collection.insert_one(job_doc)
 
     # Start background processing: Dispatch to Redis worker queue if available, with safe fallback
     enqueued = False
@@ -659,7 +758,7 @@ async def create_merge_job(
             logger.warning("Redis enqueue failed for job %s: %s; falling back to in-memory processing", job.job_id, exc)
 
     if not enqueued:
-        background_tasks.add_task(process_merge_job, job.job_id)
+        background_tasks.add_task(_run_in_process, job.job_id)
 
     # Estimate time (rough: 30s per video + 60s for fusion)
     estimated_seconds = len(request.video_ids) * 30 + 60
@@ -686,7 +785,7 @@ async def create_merge_job(
 
 
 class PreflightRequest(BaseModel):
-    video_ids: List[str]
+    video_ids: List[str] = Field(..., min_length=1, max_length=MAX_SOURCE_VIDEOS)
     per_source_timeout: float = 20.0
 
 
@@ -726,6 +825,8 @@ async def preflight_merge_sources_get(
     current_user: dict = Depends(get_current_user_optional),
 ):
     """GET version of preflight for easy querying."""
+    if len(video_ids) > MAX_SOURCE_VIDEOS:
+        raise HTTPException(400, f"Maximum {MAX_SOURCE_VIDEOS} videos allowed")
     from ..services.transcript_service import get_transcript_service
     service = await get_transcript_service()
     results = await service.preflight_sources(video_ids, per_source_timeout=per_source_timeout)
@@ -1040,6 +1141,7 @@ async def get_job_result(
             "UNSUPPORTED_TRANSCRIPT_LANGUAGE" if summary_unavailable else unavailable_reason
         ),
         "detected_language": detected_language,
+        "source_titles": _source_titles(job_data),
         "supported_languages": job_data.get("supported_languages") or ["en"],
         "preflight_failure": job_data.get("preflight_failure"),
         # Rights & Publication Guidance (private study export remains unrestricted)
@@ -1106,7 +1208,7 @@ async def evaluate_job_quality(
         return cached
 
     # If already running asynchronously in background, return non-blocking running status
-    if not llm and job_data.get("evaluation_state") == "running":
+    if not llm and _scorecard_is_running(job_data):
         return {
             "job_id": job_id,
             "evaluation_state": "running",
@@ -1244,6 +1346,23 @@ async def _build_quality_report(job_data: dict, use_llm: bool) -> dict:
     }
 
 
+SCORECARD_RUNNING_STALE_SECONDS = 600
+
+
+def _scorecard_is_running(job_data: dict) -> bool:
+    """True only while a background scorecard is plausibly still computing.
+
+    A worker that died (backend restart, crash) leaves "running" behind; after
+    SCORECARD_RUNNING_STALE_SECONDS it no longer counts, so /evaluate recomputes.
+    """
+    if job_data.get("evaluation_state") != "running":
+        return False
+    updated = job_data.get("evaluation_updated_at")
+    if not isinstance(updated, datetime):
+        return True
+    return (datetime.utcnow() - updated).total_seconds() < SCORECARD_RUNNING_STALE_SECONDS
+
+
 async def precompute_job_quality_scorecard(job_id: str, jobs_collection) -> None:
     """Precompute the llm=false quality scorecard in the background upon job completion."""
     try:
@@ -1271,6 +1390,16 @@ async def precompute_job_quality_scorecard(job_id: str, jobs_collection) -> None
         print(f"[Quality] Scorecard precomputed and cached for job {job_id}")
     except Exception as exc:
         print(f"[Quality] Background scorecard precomputation failed for job {job_id}: {exc}")
+        # Leaving "running" would make /evaluate report "computing" forever and the UI
+        # show "Measuring…" for good. "failed" lets the next /evaluate request compute it.
+        try:
+            await jobs_collection.update_one({"job_id": job_id}, {"$set": {
+                "evaluation_state": "failed",
+                "evaluation_error": str(exc)[:300],
+                "evaluation_updated_at": datetime.utcnow(),
+            }})
+        except Exception as persist_exc:
+            logger.warning("Could not record scorecard failure for job %s: %s", job_id, persist_exc)
 
 
 
@@ -2258,7 +2387,7 @@ async def run_semantic_selection(
 # BACKGROUND PROCESSING
 # =====================================================
 
-async def process_merge_job(job_id: str, is_worker: bool = False):
+async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds: int = 300):
     """
     Process a merge job in the background.
 
@@ -2482,7 +2611,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
         )
 
         if not transcripts:
-            raise Exception("Could not fetch any transcripts")
+            raise Exception(no_transcripts_message())
 
         # Language check — reports non-English transcripts that survived
         # fetch_transcripts_with_segments() untranslated.
@@ -2816,13 +2945,30 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
             video_paths = {}
 
         video_error = False
+        # The flag alone is not enough: with no live output worker the queued
+        # tasks would never be claimed, so fall back to the inline path up front.
+        use_output_workers = False
+        if settings.SEPARATE_OUTPUT_WORKERS_ENABLED and job.generate_video:
+            from ..services.output_task_queue import output_workers_alive
+            try:
+                use_output_workers = await output_workers_alive(
+                    await get_database(),
+                    ("video",) if _language_abort else ("video", "text"),
+                )
+            except Exception as exc:
+                logger.warning("Output worker liveness check failed for job %s: %s", job_id, exc)
+            if not use_output_workers:
+                logger.warning(
+                    "SEPARATE_OUTPUT_WORKERS_ENABLED but no live output worker; "
+                    "running job %s outputs inline.", job_id,
+                )
         if job.generate_video:
             await update_status(
                 JobStatus.GENERATING_VIDEO,
                 50,
                 (
                     "Selecting evidence for independent output workers..."
-                    if settings.SEPARATE_OUTPUT_WORKERS_ENABLED
+                    if use_output_workers
                     else "Downloading source videos and selecting highlights..."
                 )
             )
@@ -2838,7 +2984,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
                     JobStatus.GENERATING_VIDEO, 55,
                     (
                         "Selecting complete evidence segments..."
-                        if settings.SEPARATE_OUTPUT_WORKERS_ENABLED
+                        if use_output_workers
                         else "Downloading source videos for highlight extraction..."
                     )
                 )
@@ -2856,7 +3002,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
                 )
 
                 download_task = None
-                if not settings.SEPARATE_OUTPUT_WORKERS_ENABLED:
+                if not use_output_workers:
                     download_task = asyncio.create_task(
                         timed_stage("download_cache", video_svc.download_videos(
                             unique_video_ids,
@@ -2894,7 +3040,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
                     raise dl_result
                 video_paths = dl_result
                 
-                if not video_paths and not settings.SEPARATE_OUTPUT_WORKERS_ENABLED:
+                if not video_paths and not use_output_workers:
                     raise Exception("Could not download any source videos")
 
                 semantic = None
@@ -3157,7 +3303,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
         # publication fails, this process continues through the proven inline
         # branches rather than leaving a job with no output owner.
         if (
-            settings.SEPARATE_OUTPUT_WORKERS_ENABLED
+            use_output_workers
             and job.evidence_manifest
             and job.generate_video
         ):
@@ -3465,6 +3611,8 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
                     job.style,
                     embedder=enrichment_embedder,
                     timings=phase3_timings,
+                    # ~16 words per sentence; never below the historical cap of 8.
+                    narrative_sentence_limit=max(8, round(target_words / 16)),
                 )
                 if content_type == "narrative" and rich_output.summary:
                     summary_text = rich_output.summary
@@ -3492,7 +3640,9 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
                 await video_output_task
                 if video_path:
                     summary_failed = True
-                    summary_error_msg = str(e)
+                    # Raw exception text is internal (logged below); users get a stable message.
+                    summary_error_msg = "The written summary could not be generated for this request. Your highlight video is still available."
+                    print(f"[ERROR] Summary generation exception: {e!r}")
                     summary_text = None
                     rich_output = None
                     summarization_decision = None
@@ -3604,6 +3754,11 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
                 "content_type": content_type,
                 "content_type_confidence": content_type_confidence,
                 "warning": job_warning,
+                # A job job_recovery marked WORKER_INTERRUPTED may still finish (e.g. a
+                # live worker kept running); don't leave the stale failure text behind.
+                "error": None,
+                "recovery_state": None,
+                "recoverable": False,
                 "publication_gate_status": getattr(job, "publication_gate_status", "manual_review_required"),
                 "rights_summary": getattr(job, "rights_summary", {}),
                 "source_durations": getattr(job, "source_durations", {}),
@@ -3698,11 +3853,11 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
             # Preserve the existing five-minute in-memory retention for normal
             # completion/error paths. Cancellation performs minimal cleanup and
             # must propagate immediately.
-            if not was_cancelled and not delegated_outputs and not is_worker:
+            if not was_cancelled and not delegated_outputs and not is_worker and retain_seconds > 0:
                 try:
                     loop = asyncio.get_running_loop()
                     if not loop.is_closed():
-                        await asyncio.sleep(300)
+                        await asyncio.sleep(retain_seconds)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -3715,6 +3870,18 @@ async def process_merge_job(job_id: str, is_worker: bool = False):
             if acq_token is not None:
                 reset_observation_context(acq_token)
             _active_jobs.pop(job_id, None)
+
+
+def no_transcripts_message() -> str:
+    """Tell the user when YouTube is refusing caption requests, instead of implying the video has none."""
+    from ..services.transcript_service import TranscriptService
+
+    if TranscriptService._youtube_block_active():
+        return (
+            "YouTube is temporarily blocking caption downloads from this server. "
+            "Please try again later."
+        )
+    return "Could not fetch any transcripts"
 
 
 async def fetch_transcripts_with_segments(

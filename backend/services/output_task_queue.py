@@ -5,13 +5,52 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Optional
 import asyncio
+import logging
 import uuid
 
 from pymongo import ASCENDING, ReturnDocument
 
+logger = logging.getLogger(__name__)
 
 TASK_COLLECTION = "output_tasks"
 TERMINAL_STATES = {"completed", "failed", "cancelled"}
+
+HEARTBEAT_COLLECTION = "output_worker_heartbeats"
+HEARTBEAT_INTERVAL_SECONDS = 10
+# Several intervals, so one slow Mongo write doesn't make a live worker look dead.
+HEARTBEAT_FRESH_SECONDS = 60
+
+
+async def record_worker_heartbeat(database, output_type: str, worker_id: str) -> None:
+    await database[HEARTBEAT_COLLECTION].update_one(
+        {"_id": output_type},
+        {"$set": {"worker_id": worker_id, "at": datetime.utcnow()}},
+        upsert=True,
+    )
+
+
+async def run_worker_heartbeat(database, output_type: str, worker_id: str) -> None:
+    """Beat from a background task: a long render must not look like a dead worker."""
+    while True:
+        try:
+            await record_worker_heartbeat(database, output_type, worker_id)
+        except Exception as exc:
+            logger.warning("%s worker heartbeat write failed: %s", output_type, exc)
+        await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
+
+
+async def output_workers_alive(database, output_types) -> bool:
+    """True only if every requested output type has a worker that beat recently.
+
+    The API uses this before handing outputs to the durable queue: tasks that no
+    worker will claim would leave the job queued forever.
+    """
+    cutoff = datetime.utcnow() - timedelta(seconds=HEARTBEAT_FRESH_SECONDS)
+    for output_type in output_types:
+        beat = await database[HEARTBEAT_COLLECTION].find_one({"_id": output_type})
+        if not beat or beat.get("at") is None or beat["at"] < cutoff:
+            return False
+    return True
 
 
 async def ensure_output_task_indexes(database) -> None:

@@ -65,7 +65,15 @@ def _source(source_id, *, platform_license=None, claim=None, permission=None):
     )
 
 
-def test_live_shape_search_enrichment_survives_fresh_json_decoding():
+@pytest.fixture
+def signed_in_searcher():
+    """YouTube search requires a signed-in user (see test_youtube_search_auth.py)."""
+    app.dependency_overrides[get_current_user] = lambda: {"sub": "searcher", "role": "user"}
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_live_shape_search_enrichment_survives_fresh_json_decoding(signed_in_searcher):
     search_response = FreshJsonResponse({
         "items": [
             {"id": {"videoId": "cc-video"}, "snippet": {"title": "CC"}},
@@ -95,7 +103,7 @@ def test_live_shape_search_enrichment_survives_fresh_json_decoding():
     assert standard["rights"]["youtube_license"] == "youtube"
 
 
-def test_search_metadata_failure_is_explicitly_unverified():
+def test_search_metadata_failure_is_explicitly_unverified(signed_in_searcher):
     search_response = FreshJsonResponse({
         "items": [{"id": {"videoId": "unknown-video"}, "snippet": {"title": "Unknown"}}]
     })

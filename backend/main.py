@@ -24,7 +24,10 @@ from contextlib import asynccontextmanager
 from collections import defaultdict
 import time
 
+from typing import Optional
+
 from .core.config import get_settings
+from .core.security import verify_token
 from .core.database import close_database
 from .core.redis_queue import init_redis_pool, close_redis_pool
 from .api import auth, transcript, merge, search, chat, youtube, rights, reel
@@ -178,44 +181,99 @@ app.add_middleware(
 )
 
 
+# Credential endpoints get their own, stricter bucket: login/signup/reset are the
+# brute-force targets, and a separate bucket means ordinary traffic cannot lock a
+# user out of logging in.
+_AUTH_RATE_LIMITED_PATHS = frozenset({
+    "/api/v1/auth/login",
+    "/api/v1/auth/signup",
+    "/api/v1/auth/send-verification-code",
+    "/api/v1/auth/verify-code",
+    "/api/v1/auth/reset-password",
+})
+# GETs under /merge/ that start work (yt-dlp probes, transcript fetches) rather than
+# reading job state; these must be rate limited like any other expensive call.
+_MERGE_EXPENSIVE_GET_SUFFIXES = ("/video-durations", "/preflight")
+
+
+_RATE_LIMIT_PRUNE_AT = 1000
+
+
+def is_auth_rate_limited(path: str, method: str) -> bool:
+    return method == "POST" and path.rstrip("/") in _AUTH_RATE_LIMITED_PATHS
+
+
 def request_counts_toward_rate_limit(path: str, method: str) -> bool:
-    """Polling/acquisition traffic has its own bounds and must not poison UI limits."""
-    return not (
-        path.startswith("/api/v1/merge/")
-        or path.startswith("/api/v1/transcript/")
-        or method == "OPTIONS"
+    """Only cheap state reads are exempt. Anything that creates a job or starts
+    upstream work (POST/PUT/DELETE under /merge/, preflight, duration probes)
+    counts, or an anonymous caller could drive unlimited yt-dlp/Whisper work."""
+    if method == "OPTIONS":
+        return False
+    if path.startswith("/api/v1/transcript/"):
+        return False
+    if path.startswith("/api/v1/merge/") and method == "GET":
+        return path.rstrip("/").endswith(_MERGE_EXPENSIVE_GET_SUFFIXES)
+    return True
+
+
+def general_rate_limit_key(authorization: Optional[str], client_ip: str) -> str:
+    """Bucket for ordinary traffic: the signed-in user when the token verifies, else the IP.
+
+    Per-IP alone starves real users: an office behind one NAT (or every user, behind a
+    reverse proxy) shares a single 60/min allowance. The token's signature is checked,
+    so a caller cannot mint fresh buckets with made-up tokens; those fall back to the IP.
+    Sign-in endpoints keep their own per-IP bucket (brute-force protection).
+    """
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        payload = verify_token(token.strip())
+        if payload and payload.get("type") == "access":
+            subject = payload.get("user_id") or payload.get("sub") or payload.get("username")
+            if subject:
+                return f"user:{subject}"
+    return client_ip
+
+
+def _rate_limited_response(request: Request, message: str) -> JSONResponse:
+    origin = request.headers.get("origin", "*")
+    return JSONResponse(
+        status_code=429,
+        content={"detail": message},
+        headers={
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+        },
     )
 
 
 # Rate limiting middleware
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
-    """Simple rate limiting: 60 requests per minute per IP"""
+    """Per-IP, in-memory sliding window (process-local: resets on restart and is
+    not shared across instances; see the Redis note in the launch checklist)."""
     client_ip = request.client.host if request.client else "unknown"
     current_time = time.time()
     window_start = current_time - 60  # 1 minute window
 
-    # Clean old entries
-    rate_limit_store[client_ip] = [
-        t for t in rate_limit_store[client_ip] if t > window_start
-    ]
+    if is_auth_rate_limited(request.url.path, request.method):
+        key, limit, message = f"auth:{client_ip}", settings.AUTH_RATE_LIMIT_PER_MINUTE, "Too many sign-in attempts. Please wait a minute."
+        counted = True
+    else:
+        key = general_rate_limit_key(request.headers.get("authorization"), client_ip)
+        limit, message = settings.RATE_LIMIT_PER_MINUTE, "Too many requests. Please wait a minute."
+        counted = request_counts_toward_rate_limit(request.url.path, request.method)
 
-    # Check limit - exclude status polling endpoints and merge progress from rate limiting
-    is_polling = not request_counts_toward_rate_limit(request.url.path, request.method)
-    if not is_polling and len(rate_limit_store[client_ip]) >= settings.RATE_LIMIT_PER_MINUTE:
-        origin = request.headers.get("origin", "*")
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many requests. Please wait a minute."},
-            headers={
-                "Access-Control-Allow-Origin": origin,
-                "Access-Control-Allow-Credentials": "true",
-            },
-        )
+    if counted:
+        hits = [t for t in rate_limit_store.get(key, []) if t > window_start]
+        if len(hits) >= limit:
+            rate_limit_store[key] = hits
+            return _rate_limited_response(request, message)
+        hits.append(current_time)
+        rate_limit_store[key] = hits
 
-    # Exempt traffic must not poison the counted window.
-    if not is_polling:
-        rate_limit_store[client_ip].append(current_time)
+    if len(rate_limit_store) > _RATE_LIMIT_PRUNE_AT:
+        for stale in [k for k, v in rate_limit_store.items() if not v or v[-1] <= window_start]:
+            del rate_limit_store[stale]  # don't keep an entry per IP ever seen
 
     try:
         return await call_next(request)
@@ -232,7 +290,7 @@ app.include_router(transcript.router)
 app.include_router(merge.router)
 app.include_router(search.router)  # FAISS semantic search
 app.include_router(chat.router)  # Chat with video (FAISS + Ollama)
-app.include_router(youtube.router)  # Public video-title/topic search
+app.include_router(youtube.router)  # Video-title/topic search (signed-in users)
 app.include_router(rights.router)  # Rights-aware provenance and gating
 app.include_router(reel.router)  # 9:16 Shorts & Reels Studio
 

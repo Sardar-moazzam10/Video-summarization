@@ -1,0 +1,13 @@
+# Optional: mounts a yt-dlp cookies.txt from the host, read-only.
+# Needs ./cookies.txt to exist. Never commit it.
+x-cookies: &cookies ./cookies.txt:/app/cookies.txt:ro
+
+services:
+  app:
+    volumes: [*cookies]
+  merge-worker:
+    volumes: [*cookies]
+  video-worker:
+    volumes: [*cookies]
+  text-worker:
+    volumes: [*cookies]

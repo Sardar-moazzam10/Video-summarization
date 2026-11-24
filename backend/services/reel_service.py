@@ -21,6 +21,15 @@ VOICE_MAP = {
 }
 
 
+# Split-blur 9:16 canvas. scale rewrites SAR to preserve the source DAR; without
+# setsar=1 the 720x1280 output is flagged 16:9 and players stretch it.
+REEL_FILTER_COMPLEX = (
+    "[0:v]scale=72:128,scale=720:1280:flags=bicubic,setsar=1[bg];"
+    "[0:v]scale=720:-1,setsar=1[fg];"
+    "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]"
+)
+
+
 class ReelService:
     def __init__(self, output_dir: Optional[str] = None):
         self.output_dir = Path(output_dir or "audio_cache/reels")
@@ -230,11 +239,7 @@ class ReelService:
 
             # Step 2: Build FFmpeg 9:16 Filter Graph
             # Split-blur canvas: ultra-fast silky blurred background + sharp foreground centered
-            filter_complex = (
-                "[0:v]scale=72:128,scale=720:1280:flags=bicubic[bg];"
-                "[0:v]scale=720:-1[fg];"
-                "[bg][fg]overlay=(W-w)/2:(H-h)/2[v]"
-            )
+            filter_complex = REEL_FILTER_COMPLEX
 
             cmd = [
                 self.ffmpeg, "-y",

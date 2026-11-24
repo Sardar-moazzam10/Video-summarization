@@ -194,6 +194,26 @@ _NAME_CONNECTORS = {"of", "the", "and", "de", "da", "van", "von", "der", "la", "
 _WORD_RE = re.compile(r"[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F'\u2019\-.]*")
 
 
+# "Cameron says ..." opens a sentence with a single capital that the rule in
+# _name_candidates would wave through as an ordinary sentence start. An
+# attribution verb right after a sentence-initial word marks it as a speaker
+# name, so it must be grounded like any other name.
+_ATTRIBUTION_VERBS = {
+    "says", "said", "explains", "explained", "argues", "argued", "notes", "noted",
+    "believes", "believed", "thinks", "thought", "tells", "told", "describes",
+    "described", "shares", "shared", "adds", "added", "claims", "claimed",
+    "recalls", "recalled", "admits", "admitted", "reveals", "revealed", "warns",
+    "warned", "suggests", "suggested", "asks", "asked", "states", "stated",
+    "emphasizes", "emphasized", "mentions", "mentioned", "reflects", "reflected",
+}
+# Sentence-initial subjects that are not names.
+_NON_NAME_SUBJECTS = {
+    "he", "she", "they", "it", "we", "you", "everyone", "someone", "speaker",
+    "narrator", "host", "presenter", "author", "people", "one", "who", "this",
+    "that", "these", "those", "there", "here", "nobody", "anyone",
+}
+
+
 def _fold(text: str) -> str:
     import unicodedata
     text = unicodedata.normalize("NFKD", text)
@@ -217,7 +237,7 @@ def _name_candidates(sentence: str) -> List[str]:
     words = [w for w in words if w]
     names, run, run_start = [], [], 0
 
-    def flush():
+    def flush(next_word: str = ""):
         caps = [w for w in run if _is_capitalised(w)]
         while run and not _is_capitalised(run[-1]):
             run.pop()
@@ -231,7 +251,14 @@ def _name_candidates(sentence: str) -> List[str]:
                 return
             is_acronym = len(word) >= 2 and word.isupper()
             if run_start == 0 and not is_acronym:
-                return  # ordinary sentence-initial capital ("The", "When")
+                is_attribution = (
+                    len(run) == 1
+                    and next_word.lower() in _ATTRIBUTION_VERBS
+                    and next_word == next_word.lower()
+                    and word.lower() not in _NON_NAME_SUBJECTS
+                )
+                if not is_attribution:
+                    return  # ordinary sentence-initial capital ("The", "When")
         names.append(span)
 
     for i, word in enumerate(words):
@@ -242,7 +269,7 @@ def _name_candidates(sentence: str) -> List[str]:
         elif run and word.lower() in _NAME_CONNECTORS:
             run.append(word)
         else:
-            flush()
+            flush(word)
             run = []
     flush()
     return names

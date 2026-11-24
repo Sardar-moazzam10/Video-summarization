@@ -15,6 +15,10 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 
+# Pinned so two builds give the same yt-dlp. YouTube breaks old versions often:
+# bump with `--build-arg YT_DLP_VERSION=<new>` and rebuild on a schedule.
+ARG YT_DLP_VERSION=2026.10.26
+
 ENV PYTHONUNBUFFERED=1 \
     NODE_PATH=/usr/bin/node
 
@@ -26,7 +30,7 @@ RUN apt-get update && \
     echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list && \
     apt-get update && \
     apt-get install -y --no-install-recommends nodejs && \
-    curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
+    curl -L https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp -o /usr/local/bin/yt-dlp && \
     chmod a+rx /usr/local/bin/yt-dlp && \
     rm -rf /var/lib/apt/lists/*
 
@@ -43,7 +47,6 @@ RUN python -c "import librosa; import numpy as np; print('librosa OK:', librosa.
 # Application source code
 COPY backend/ ./backend/
 COPY video_cache_manager.py ./
-COPY cookies.txt* ./
 
 # Frontend production build for single-port serving
 COPY --from=frontend-build /app/build ./build/

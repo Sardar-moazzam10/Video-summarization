@@ -51,10 +51,9 @@ def mock_job_data():
         "fusion_metadata": {
             "topics_found": ["Gradient Descent", "Learning Rate", "Cost Function"],
         },
+        # Real shape from rights_service.build_job_rights_snapshot.
         "rights_snapshot": {
-            "vid_abc": {
-                "channel_title": "AI Academy",
-            }
+            "sources": [{"source_id": "vid_abc", "title": "AI Academy", "creator": "Some Channel"}],
         },
     }
 

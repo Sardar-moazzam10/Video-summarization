@@ -134,9 +134,15 @@ class ConceptInfo(BaseModel):
     source: str = "llm"
 
 
+# Users are promised "Pick 1-5 sources to combine". Every endpoint that takes a
+# list of source videos enforces this; src/utils/sourceSelection.js mirrors it
+# (backend/tests/test_source_limit.py keeps the two in step).
+MAX_SOURCE_VIDEOS = 5
+
+
 class MergeJobCreate(BaseModel):
     """Request to create a new merge job"""
-    video_ids: List[str] = Field(..., min_length=1, max_length=10)
+    video_ids: List[str] = Field(..., min_length=1, max_length=MAX_SOURCE_VIDEOS)
     # le=30 adds the "Comprehensive Summary" mode.
     target_duration_minutes: int = Field(default=10, ge=5, le=30)
     # The highlight MP4 already contains the original audio. A separate MP3 is

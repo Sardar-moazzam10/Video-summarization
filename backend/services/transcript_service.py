@@ -35,6 +35,30 @@ from typing import Awaitable, Callable, Optional, List
 from youtube_transcript_api import YouTubeTranscriptApi
 
 
+def _youtube_proxy_url() -> str:
+    from ..core.config import get_settings
+
+    return (get_settings().YOUTUBE_PROXY_URL or "").strip()
+
+
+def make_transcript_api() -> YouTubeTranscriptApi:
+    """Caption client; routed through YOUTUBE_PROXY_URL when one is configured."""
+    url = _youtube_proxy_url()
+    if not url:
+        return YouTubeTranscriptApi()
+    from youtube_transcript_api.proxies import GenericProxyConfig
+
+    return YouTubeTranscriptApi(proxy_config=GenericProxyConfig(http_url=url, https_url=url))
+
+
+def _proxy_args() -> list:
+    url = _youtube_proxy_url()
+    return ["--proxy", url] if url else []
+
+# time.monotonic() until which caption requests are paused after YouTube blocked us (process-wide).
+_youtube_blocked_until = 0.0
+
+
 def run_subprocess_safe(cmd: List[str], timeout: Optional[float] = None, **kwargs) -> subprocess.CompletedProcess:
     """
     Subprocess-safe execution using start_new_session=True and process-group termination (os.killpg).
@@ -230,6 +254,33 @@ _YT_PATTERNS = [
 ]
 
 _BARE_ID_PATTERN = re.compile(r'^[a-zA-Z0-9_-]{11}$')
+
+
+# Whisper decodes text even for non-speech audio (rain, music) and its own gate
+# (no_speech_prob > 0.6 AND avg_logprob < -1.0) misses most of it. Measured on
+# whisper-base with the production chunking path (2026-11-17):
+#   real speech (82 segments):   no_speech_prob <= 0.56, avg_logprob >= -0.78, compression <= 1.87
+#   rain video, garbled words:   no_speech_prob 0.53-0.60, avg_logprob <= -3.93
+#   rain video, looped sentence: no_speech_prob 0.80-0.85, compression 2.27
+# Thresholds sit between those clusters. Only validated on English speech; other
+# languages may score lower and should be re-measured before tightening.
+WHISPER_MAX_NO_SPEECH_PROB = 0.75
+WHISPER_MIN_AVG_LOGPROB = -1.5
+WHISPER_MAX_COMPRESSION_RATIO = 2.4
+
+
+def _whisper_segment_is_speech(segment: dict) -> bool:
+    """False for a Whisper segment that is most likely hallucinated from non-speech audio."""
+    no_speech = segment.get("no_speech_prob")
+    logprob = segment.get("avg_logprob")
+    compression = segment.get("compression_ratio")
+    if no_speech is not None and no_speech > WHISPER_MAX_NO_SPEECH_PROB:
+        return False
+    if logprob is not None and logprob < WHISPER_MIN_AVG_LOGPROB:
+        return False
+    if compression is not None and compression > WHISPER_MAX_COMPRESSION_RATIO:
+        return False
+    return True
 
 
 def _whisper_model_name() -> str:
@@ -685,7 +736,7 @@ class TranscriptService:
           - Fails fast on disabled/unavailable subtitles without retries.
         """
         try:
-            _ytt = YouTubeTranscriptApi()
+            _ytt = make_transcript_api()
             transcript_list = _ytt.list(video_id)
 
             # Strategy 1: Manual English (including dialect codes)
@@ -725,7 +776,26 @@ class TranscriptService:
     # -------------------------------------------------
     # TIER 1: YouTube Transcript API
     # -------------------------------------------------
-    def _fetch_youtube_api(self, video_id: str, max_retries: int = 2) -> Optional[list]:
+    @staticmethod
+    def _youtube_block_active() -> bool:
+        return time.monotonic() < _youtube_blocked_until
+
+    @staticmethod
+    def _note_youtube_block(exc: Exception, outcome: Optional[dict]) -> None:
+        """Record that YouTube refused the request (vs. the video having no captions), and
+        pause further caption requests so we stop prolonging the block."""
+        global _youtube_blocked_until
+        if type(exc).__name__ not in ("IpBlocked", "RequestBlocked"):
+            return
+        if outcome is not None:
+            outcome["blocked"] = True
+        from ..core.config import get_settings
+        cooldown = get_settings().YOUTUBE_BLOCK_COOLDOWN_SECONDS
+        if cooldown > 0 and not TranscriptService._youtube_block_active():
+            print(f"[Transcript] YouTube is blocking caption requests; pausing them for {cooldown:.0f}s")
+        _youtube_blocked_until = max(_youtube_blocked_until, time.monotonic() + cooldown)
+
+    def _fetch_youtube_api(self, video_id: str, max_retries: int = 2, outcome: Optional[dict] = None) -> Optional[list]:
         """
         Primary method: YouTube Transcript API with multi-language support.
 
@@ -735,7 +805,11 @@ class TranscriptService:
           3. Any transcript translated to English
           4. Any transcript in original language
         """
-        _ytt = YouTubeTranscriptApi()  # v1.x requires instance, not static methods
+        if self._youtube_block_active():
+            if outcome is not None:
+                outcome["blocked"] = True
+            return None
+        _ytt = make_transcript_api()  # v1.x requires instance, not static methods
         for attempt in range(max_retries + 1):
             try:
                 transcript_list = _ytt.list(video_id)
@@ -745,16 +819,16 @@ class TranscriptService:
                     fetched = transcript_list.find_manually_created_transcript(["en"]).fetch()
                     print(f"[Transcript] Manual English found for {video_id}")
                     return self._normalize_transcript(fetched)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self._note_youtube_block(exc, outcome)
 
                 # Strategy 2: Auto-generated English
                 try:
                     fetched = transcript_list.find_generated_transcript(["en"]).fetch()
                     print(f"[Transcript] Auto-generated English found for {video_id}")
                     return self._normalize_transcript(fetched)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self._note_youtube_block(exc, outcome)
 
                 # Strategy 3: Any language, translate to English via YouTube
                 try:
@@ -763,10 +837,11 @@ class TranscriptService:
                             fetched = transcript.translate("en").fetch()
                             print(f"[Transcript] Translated {transcript.language_code}->en for {video_id}")
                             return self._normalize_transcript(fetched)
-                        except Exception:
+                        except Exception as exc:
+                            self._note_youtube_block(exc, outcome)
                             continue
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self._note_youtube_block(exc, outcome)
 
                 # Strategy 4: Fetch in original language, translate via Google Translate
                 try:
@@ -780,12 +855,13 @@ class TranscriptService:
                             # post-hoc translation of caption fragments.
                             print(f"[Transcript] Fetched {transcript.language_code} captions for {video_id}")
                             return normalized
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self._note_youtube_block(exc, outcome)
 
                 return None
 
             except Exception as e:
+                self._note_youtube_block(e, outcome)
                 err_str = str(e).lower()
                 if "subtitles are disabled" in err_str or "no transcript" in err_str or "transcriptsdisabled" in err_str or "could not retrieve a transcript" in err_str:
                     print(f"[Transcript] YouTube API: captions unavailable for {video_id} ({e.__class__.__name__}), skipping retries")
@@ -834,6 +910,7 @@ class TranscriptService:
                     url,
                 ]
 
+                cmd.extend(_proxy_args())
                 if os.path.exists(self.cookie_path):
                     cmd.extend(["--cookies", self.cookie_path])
 
@@ -865,6 +942,7 @@ class TranscriptService:
                 "--retries", "1",
                 url,
             ]
+            cmd.extend(_proxy_args())
             if os.path.exists(self.cookie_path):
                 cmd.extend(["--cookies", self.cookie_path])
 
@@ -1054,6 +1132,7 @@ class TranscriptService:
 
         ffmpeg = getattr(settings, "FFMPEG_PATH", "") or shutil.which("ffmpeg")
         final: list = []
+        rejected_segments = 0
         with tempfile.TemporaryDirectory() as chunk_dir:
             for index, (offset, length) in enumerate(ranges):
                 chunk_path = audio_path
@@ -1076,6 +1155,9 @@ class TranscriptService:
                     decode_options["language"] = original_language
                 result = self._whisper_model.transcribe(chunk_path, **decode_options)
                 for segment in result.get("segments", []):
+                    if not _whisper_segment_is_speech(segment):
+                        rejected_segments += 1
+                        continue
                     local_start = max(0.0, float(segment.get("start", 0.0) or 0.0))
                     local_end = max(local_start, float(segment.get("end", local_start) or local_start))
                     absolute_start = offset + local_start
@@ -1095,6 +1177,10 @@ class TranscriptService:
                         continue
                     final.append(candidate)
 
+        if rejected_segments:
+            print(f"[Transcript] Whisper: rejected {rejected_segments} low-confidence segment(s) as non-speech for {video_id}; kept {len(final)}")
+        if not final:
+            return [], len(ranges)
         final.sort(key=lambda item: (item["start"], item["end"], item["text"]))
         return self._canonicalize_segments(
             final, video_id, original_language=original_language,
@@ -1266,16 +1352,22 @@ class TranscriptService:
         except Exception as e:
             print(f"[Preflight] Cache check error for {video_id}: {e}")
 
+        # While paused after a YouTube block, answer at once instead of spending ~20s on requests
+        # that would be refused (and would prolong the block).
+        if self._youtube_block_active():
+            return self._blocked_preflight_result(video_id, t0)
+
         # 2. Fast YouTube Transcript API check (max 1 retry)
+        yt_outcome: dict = {}
         try:
             transcript = await asyncio.wait_for(
-                asyncio.to_thread(self._fetch_youtube_api, video_id, 1),
+                asyncio.to_thread(self._fetch_youtube_api, video_id, 1, yt_outcome),
                 timeout=min(per_source_timeout, 10.0),
             )
             if transcript and self._transcript_is_sane(transcript):
                 return ready_result(transcript, "caption_ready", "youtube_api")
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[Preflight] YouTube API check failed for {video_id}: {type(exc).__name__}: {exc}")
 
         # 3. Fast yt-dlp subtitle check (bounded timeout)
         try:
@@ -1283,8 +1375,13 @@ class TranscriptService:
             transcript = await asyncio.to_thread(self._fetch_ytdlp, video_id, timeout=min(ytdlp_timeout, 12.0))
             if transcript and self._transcript_is_sane(transcript):
                 return ready_result(transcript, "caption_ready", "yt_dlp")
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[Preflight] yt-dlp check failed for {video_id}: {type(exc).__name__}: {exc}")
+
+        # YouTube refused our requests: we do not know whether captions exist, so say that
+        # instead of "captions unavailable". Not cached: it clears when the block lifts.
+        if yt_outcome.get("blocked"):
+            return self._blocked_preflight_result(video_id, t0)
 
         # If captions are not fast-available, slow recovery (Whisper) would be required
         t_elapsed = round(time.perf_counter() - t0, 3)
@@ -1301,7 +1398,7 @@ class TranscriptService:
                 "ready": False,
                 "method": "whisper_exceeded",
                 "time_seconds": t_elapsed,
-                "error": f"Captions unavailable and video length ({int(dur // 60)}m) exceeds audio transcription limit ({int(max_duration // 60)}m)",
+                "error": f"Captions unavailable and video length ({int(dur // 60)}m {int(dur % 60)}s) exceeds audio transcription limit ({int(max_duration // 60)}m)",
                 "error_code": "AUDIO_TRANSCRIPTION_EXCEEDED",
                 "detected_language": None,
                 "supported_languages": ["en"],
@@ -1316,6 +1413,21 @@ class TranscriptService:
             "time_seconds": t_elapsed,
             "error": "Fast captions unavailable (audio download + Whisper recovery required)",
             "error_code": "TRANSCRIPT_UNAVAILABLE",
+            "detected_language": None,
+            "supported_languages": ["en"],
+        }
+
+    @staticmethod
+    def _blocked_preflight_result(video_id: str, t0: float) -> dict:
+        return {
+            "video_id": video_id,
+            "source_id": video_id,
+            "status": "source_check_blocked",
+            "ready": False,
+            "method": "youtube_blocked",
+            "time_seconds": round(time.perf_counter() - t0, 3),
+            "error": "YouTube is limiting requests from our server right now, so we could not check this video's captions. Try again in a few minutes.",
+            "error_code": "YOUTUBE_REQUEST_BLOCKED",
             "detected_language": None,
             "supported_languages": ["en"],
         }

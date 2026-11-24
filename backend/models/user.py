@@ -2,7 +2,7 @@
 User models - Pydantic schemas
 """
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from typing import Optional, Literal
+from typing import List, Optional, Literal
 from datetime import datetime
 
 
@@ -65,4 +65,7 @@ class HistoryItem(BaseModel):
     title: Optional[str] = None
     jobId: Optional[str] = None          # for merge type — links back to the result page
     videoCount: Optional[int] = None     # for merge type — how many videos were merged
+    # merge type: source video ids so the Library can show thumbnails. Capped at the
+    # product's 5-source limit; these are YouTube ids, never URLs.
+    videoIds: Optional[List[str]] = Field(default=None, max_length=5)
     timestamp: datetime = Field(default_factory=datetime.utcnow)

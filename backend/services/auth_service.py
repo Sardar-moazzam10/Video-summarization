@@ -47,6 +47,9 @@ def verify_sha256(plain_password: str, hashed_password: str) -> bool:
     return hmac.compare_digest(candidate, hashed_password)
 
 
+HISTORY_LIMIT = 500  # newest entries returned per user; bounds payload size and query time
+
+
 class AuthService:
     def __init__(self, db):
         self.users = db["users"]
@@ -59,6 +62,8 @@ class AuthService:
             await self.users.create_index("email", unique=True)
             await self.users.create_index("username", unique=True)
             await self.password_resets.create_index("expires_at", expireAfterSeconds=0)
+            # Library reads are "this user's newest items"; without this every read scans all users.
+            await self.history.create_index([("username", 1), ("timestamp", -1)])
         except (AttributeError, TypeError):
             # Lightweight test doubles do not need index management.
             pass
@@ -423,16 +428,65 @@ class AuthService:
             "activity": {**totals, "total_actions": sum(totals.values())},
         }
 
+    @staticmethod
+    def _history_key(item: dict):
+        """Idempotency key: the same summary/video/query is one library entry, not one per visit."""
+        kind = item.get("type")
+        if kind == "merge" and item.get("jobId"):
+            return {"type": kind, "jobId": item["jobId"]}
+        if kind in ("watch", "transcript-view") and item.get("videoId"):
+            return {"type": kind, "videoId": item["videoId"]}
+        if kind == "search" and item.get("query"):
+            return {"type": kind, "query": item["query"]}
+        return None
+
     async def save_history(self, history_data: dict) -> bool:
-        await self.history.insert_one(history_data)
+        key = self._history_key(history_data)
+        if key is None:
+            await self.history.insert_one(history_data)
+        else:
+            # Revisiting refreshes the entry (newest first) instead of growing the collection.
+            # Blank fields are skipped so a visit without a title can't erase a saved one.
+            fields = {k: v for k, v in history_data.items() if v not in (None, "")}
+            await self.history.update_one(
+                {"username": history_data["username"], **key}, {"$set": fields}, upsert=True
+            )
         return True
 
     async def get_history(self, username: str) -> list:
-        return await self.history.find({"username": username}, {"_id": 0}).to_list(length=None)
+        rows = await (
+            self.history.find({"username": username}, {"_id": 0})
+            .sort("timestamp", -1)
+            .limit(HISTORY_LIMIT)
+            .to_list(length=HISTORY_LIMIT)
+        )
+        # Rows saved before upserts existed can repeat; keep the newest of each.
+        seen, unique = set(), []
+        for row in rows:
+            key = self._history_key(row)
+            marker = tuple(sorted(key.items())) if key else None
+            if marker is not None:
+                if marker in seen:
+                    continue
+                seen.add(marker)
+            unique.append(row)
+        return unique
 
     async def clear_history(self, username: str) -> int:
         return (await self.history.delete_many({"username": username})).deleted_count
 
+    @staticmethod
+    def _coerce_timestamp(value):
+        """The client echoes back the ISO string we sent it; Mongo stores a datetime, so compare like with like."""
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value.replace("Z", "+00:00")).replace(tzinfo=None)
+            except ValueError:
+                return value
+        return value
+
     async def delete_history_item(self, username: str, timestamp) -> bool:
-        result = await self.history.delete_one({"username": username, "timestamp": timestamp})
+        result = await self.history.delete_one(
+            {"username": username, "timestamp": self._coerce_timestamp(timestamp)}
+        )
         return result.deleted_count > 0

@@ -820,7 +820,7 @@ async def extract_concepts(
         total_timeout: wall clock for the whole LLM stage; on expiry whatever
                        finished is kept and the rest is abandoned
     """
-    chunks = build_chunks(segments)
+    chunks = await asyncio.to_thread(build_chunks, segments)
     if not chunks:
         return []
 
@@ -890,18 +890,23 @@ async def extract_concepts(
 
             print(f"[Concepts] LLM produced {len(raw)} raw concepts from {len(llm_chunks)} chunks")
 
-    if not raw:
-        raw = extract_concepts_tfidf(chunks, max_concepts=top_k * 2)
-        print(f"[Concepts] TF-IDF produced {len(raw)} raw concepts")
+    def _reduce(raw: List[Concept], total_duration: float):
+        if not raw:
+            raw = extract_concepts_tfidf(chunks, max_concepts=top_k * 2)
+            print(f"[Concepts] TF-IDF produced {len(raw)} raw concepts")
+        if not raw:
+            return raw, [], []
+        if total_duration <= 0:
+            total_duration = max((c.end for c in chunks), default=0.0)
+        merged = merge_concepts(raw, embedder=embedder)
+        return raw, merged, rank_concepts(merged, total_duration=total_duration, top_k=top_k)
 
+    # CPU-bound (TF-IDF, embedding merge, ranking). Run inline it held the event
+    # loop for ~4 s per job, so every other user's request stalled; measured with
+    # asyncio debug under a 10-user load test.
+    raw, merged, ranked = await asyncio.to_thread(_reduce, raw, total_duration)
     if not raw:
         return []
-
-    if total_duration <= 0:
-        total_duration = max((c.end for c in chunks), default=0.0)
-
-    merged = merge_concepts(raw, embedder=embedder)
-    ranked = rank_concepts(merged, total_duration=total_duration, top_k=top_k)
 
     print(f"[Concepts] {len(raw)} raw -> {len(merged)} merged -> {len(ranked)} ranked")
     if ranked:

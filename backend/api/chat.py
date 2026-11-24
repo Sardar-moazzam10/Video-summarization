@@ -3,7 +3,9 @@ Video Chat & Interactive Q&A API.
 Enables users to ask questions grounded in merged video transcripts with clickable timestamp citations.
 """
 import asyncio
+import logging
 import re
+from collections import OrderedDict
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -13,10 +15,20 @@ from ..core.security import get_current_user
 from ..services.fusion_engine import get_sentence_transformer
 from .merge import _get_owned_job
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/v1/chat", tags=["Video Chat & Q&A"])
 
-# In-memory LRU cache for job segment embeddings: job_id -> (segments_hash, embeddings_matrix, segments_list)
-_JOB_EMBEDDINGS_CACHE: Dict[str, Dict[str, Any]] = {}
+# Per-job segment embeddings. Bounded: each entry is a (segments x 768) float matrix.
+_JOB_EMBEDDINGS_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_JOB_EMBEDDINGS_CACHE_MAX = 32
+
+# bge-base cosine scores measured on 79 real transcript segments (TED talk, 2026-11-17):
+# questions the video answers scored 0.60-0.80; questions it does not answer scored
+# 0.39-0.54 ("How do vaccines work?" was the highest). 0.57 sits in that gap.
+# One video, 15 questions: re-measure on more videos before tightening further.
+RELEVANCE_THRESHOLD = 0.57
+HIGH_CONFIDENCE_THRESHOLD = 0.70
 
 
 class ChatQueryRequest(BaseModel):
@@ -66,14 +78,93 @@ def _clean_snippet(text: str, max_words: int = 40) -> str:
     return clean
 
 
+def _cache_embeddings(job_id: str, count: int, vectors: Any) -> None:
+    _JOB_EMBEDDINGS_CACHE[job_id] = {"count": count, "vectors": vectors}
+    _JOB_EMBEDDINGS_CACHE.move_to_end(job_id)
+    while len(_JOB_EMBEDDINGS_CACHE) > _JOB_EMBEDDINGS_CACHE_MAX:
+        _JOB_EMBEDDINGS_CACHE.popitem(last=False)
+
+
+def _highlight_segments(job: Dict[str, Any], video_ids: List[str]) -> List[Dict[str, Any]]:
+    segments = []
+    for seg in job.get("highlight_segments", []):
+        text = (seg.get("text") or "").strip()
+        if len(text.split()) >= 5:
+            segments.append({
+                "video_id": seg.get("video_id", video_ids[0] if video_ids else ""),
+                "start_time": float(seg.get("start_time", 0.0)),
+                "end_time": float(seg.get("end_time", 0.0)),
+                "text": text,
+            })
+    return segments
+
+
+async def _full_transcript_segments(video_ids: List[str]) -> List[Dict[str, Any]]:
+    """Cached transcript segments for the job's videos; [] when unavailable."""
+    if not video_ids:
+        return []
+    from .merge import fetch_transcripts_with_segments
+    try:
+        _, seg_map = await fetch_transcripts_with_segments(
+            video_ids, allow_whisper=False, per_source_timeout=20.0
+        )
+    except Exception as exc:
+        logger.warning("Chat: full transcript unavailable (%s); using highlight clips", exc)
+        return []
+    segments = []
+    for vid, segs in seg_map.items():
+        for s in segs:
+            text = (s.get("text") or "").strip()
+            if len(text.split()) >= 5:
+                start = float(s.get("start", s.get("start_time", 0.0)))
+                segments.append({
+                    "video_id": vid,
+                    "start_time": start,
+                    "end_time": start + float(s.get("duration", 0.0)),
+                    "text": text,
+                })
+    return segments
+
+
+def _video_titles(job: Dict[str, Any]) -> Dict[str, str]:
+    """video_id -> title from the rights snapshot ({"sources": [{"source_id", "title", "creator"}]})."""
+    titles: Dict[str, str] = {}
+    for src in (job.get("rights_snapshot") or {}).get("sources") or []:
+        if not isinstance(src, dict):
+            continue
+        vid = src.get("source_id") or src.get("video_id")
+        name = src.get("title") or src.get("creator")
+        if vid and name:
+            titles[vid] = name
+    return titles
+
+
+def _grounded_topics(job: Dict[str, Any], topics: List[str]) -> List[str]:
+    """Topic labels are keyword-extracted and often not phrases ("royal ballet").
+    Only offer one as a suggestion if it literally appears in the summary or the
+    transcript clips the chat searches."""
+    summary = " ".join(
+        [job.get("summary_text") or ""] + [seg.get("text") or "" for seg in job.get("highlight_segments") or []]
+    ).lower()
+    seen, usable = set(), []
+    for topic in topics:
+        label = topic.strip()
+        key = label.lower()
+        if key in seen or not (3 <= len(label) <= 40) or len(label.split()) > 4:
+            continue
+        seen.add(key)
+        if key in summary:
+            usable.append(label)
+    return usable
+
+
 def _synthesize_answer(question: str, top_citations: List[CitationItem], topics: List[str]) -> str:
     """
     Synthesize a coherent, concise answer directly from the top grounded citations.
     Zero hallucination guarantee: answers directly from retrieved video transcript evidence.
     """
     if not top_citations:
-        topic_str = f" on {topics[0]}" if topics else ""
-        return f"I couldn't find evidence addressing this question in the selected video transcripts{topic_str}."
+        return "I couldn't find anything in this video that answers that question."
 
     lead_snippet = top_citations[0].snippet.rstrip(".")
     secondary_points = [c.snippet.rstrip(".") for c in top_citations[1:3] if len(c.snippet) > 20]
@@ -112,15 +203,17 @@ async def get_chat_suggestions(
             if isinstance(c, dict) and c.get("name"):
                 topics.append(c["name"])
 
-    default_topic = topics[0] if topics else "this topic"
-    second_topic = topics[1] if len(topics) > 1 else "key concepts"
-
-    suggestions = [
-        f"What is the main takeaway regarding {default_topic}?",
-        f"How does the video explain {second_topic}?",
-        "Where are the key formulas or practical examples explained?",
-        "What are the main differences between the viewpoints discussed?",
+    topics = _grounded_topics(job, topics)
+    suggestions = ["What is the main point of this video?"]
+    if topics:
+        suggestions.append(f"What does the video say about {topics[0]}?")
+    if len(topics) > 1:
+        suggestions.append(f"How does the video explain {topics[1]}?")
+    suggestions += [
+        "What examples does the speaker give?",
+        "What advice or conclusions does the speaker offer?",
     ]
+    suggestions = suggestions[:4]
 
     return SuggestionsResponse(job_id=job_id, suggestions=suggestions)
 
@@ -141,40 +234,13 @@ async def ask_job_question(
 
     job = await _get_owned_job(job_id, current_user)
 
-    # 1. Gather all candidate segments from the job
-    segments_to_search = []
+    # 1. Gather candidate segments. The full transcript is searched first: the
+    # highlight clips are only what the summary kept, so questions about anything
+    # else in the video were wrongly refused. Clips are the fallback.
     video_ids = job.get("video_ids", [])
-
-    # Prefer highlight_segments already selected and stored on job
-    for seg in job.get("highlight_segments", []):
-        text = (seg.get("text") or "").strip()
-        if len(text.split()) >= 5:
-            segments_to_search.append({
-                "video_id": seg.get("video_id", video_ids[0] if video_ids else ""),
-                "start_time": float(seg.get("start_time", 0.0)),
-                "end_time": float(seg.get("end_time", 0.0)),
-                "text": text,
-            })
-
-    # If segments are empty, fallback to fetching transcripts from cache
-    if not segments_to_search and video_ids:
-        from .merge import fetch_transcripts_with_segments
-        try:
-            _, seg_map = await fetch_transcripts_with_segments(video_ids, allow_whisper=False)
-            for vid, segs in seg_map.items():
-                for s in segs:
-                    stext = (s.get("text") or "").strip()
-                    if len(stext.split()) >= 5:
-                        start = float(s.get("start", s.get("start_time", 0.0)))
-                        dur = float(s.get("duration", 0.0))
-                        segments_to_search.append({
-                            "video_id": vid,
-                            "start_time": start,
-                            "end_time": start + dur,
-                            "text": stext,
-                        })
-        except Exception:
-            pass
+    segments_to_search = await _full_transcript_segments(video_ids)
+    if not segments_to_search:
+        segments_to_search = _highlight_segments(job, video_ids)
 
     if not segments_to_search:
         return ChatQueryResponse(
@@ -201,10 +267,7 @@ async def ask_job_question(
             normalize_embeddings=True,
             show_progress_bar=False,
         )
-        _JOB_EMBEDDINGS_CACHE[job_id] = {
-            "count": len(segments_to_search),
-            "vectors": seg_vectors,
-        }
+        _cache_embeddings(job_id, len(segments_to_search), seg_vectors)
 
     # Encode query
     q_vec = await asyncio.to_thread(
@@ -219,17 +282,11 @@ async def ask_job_question(
     ranked_indices = np.argsort(scores)[::-1]
 
     # Map video IDs to readable channel / title if known
-    video_titles: Dict[str, str] = {}
-    rights_snap = job.get("rights_snapshot") or {}
-    for vid, r_data in rights_snap.items():
-        if isinstance(r_data, dict) and r_data.get("channel_title"):
-            video_titles[vid] = r_data["channel_title"]
+    video_titles = _video_titles(job)
 
     citations: List[CitationItem] = []
     top_score = float(scores[ranked_indices[0]]) if len(ranked_indices) > 0 else 0.0
 
-    # Minimum relevance threshold (BGE embeddings baseline for unrelated text is ~0.40-0.45)
-    RELEVANCE_THRESHOLD = 0.50
     if top_score >= RELEVANCE_THRESHOLD:
         for idx in ranked_indices[:3]:
             score = float(scores[idx])
@@ -248,9 +305,9 @@ async def ask_job_question(
             ))
 
     # Determine confidence level
-    if top_score >= 0.65:
+    if top_score >= HIGH_CONFIDENCE_THRESHOLD:
         confidence = "high"
-    elif top_score >= 0.50:
+    elif top_score >= RELEVANCE_THRESHOLD:
         confidence = "medium"
     else:
         confidence = "none"

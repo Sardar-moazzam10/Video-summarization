@@ -5,6 +5,7 @@ Run with: ``python -m backend.workers.text_worker``.
 
 import asyncio
 from datetime import datetime
+import logging
 import os
 import socket
 
@@ -15,9 +16,11 @@ from ..services.output_task_queue import (
     finish_output_task,
     maintain_output_task_lease,
     reconcile_job_output_status,
+    run_worker_heartbeat,
 )
 from ..services.text_output_service import generate_structured_text
 
+logger = logging.getLogger(__name__)
 
 WORKER_ID = f"text:{socket.gethostname()}:{os.getpid()}"
 
@@ -112,12 +115,22 @@ async def process_one(database) -> bool:
     return True
 
 
-async def run_forever(poll_seconds: float = 1.0):
+async def run_forever(poll_seconds: float = 1.0, error_backoff_seconds: float = 5.0):
     database = await get_database()
-    while True:
-        worked = await process_one(database)
-        if not worked:
-            await asyncio.sleep(poll_seconds)
+    beat = asyncio.create_task(run_worker_heartbeat(database, "text", WORKER_ID))
+    try:
+        while True:
+            try:
+                worked = await process_one(database)
+            except Exception:
+                # A transient Mongo error must not end the worker process.
+                logger.exception("text worker loop error; retrying")
+                await asyncio.sleep(error_backoff_seconds)
+                continue
+            if not worked:
+                await asyncio.sleep(poll_seconds)
+    finally:
+        beat.cancel()
 
 
 if __name__ == "__main__":

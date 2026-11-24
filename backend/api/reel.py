@@ -22,7 +22,7 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 class RenderReelRequest(BaseModel):
-    candidate_idx: int = Field(0, description="Index of the chosen highlight moment (0-3)")
+    candidate_idx: int = Field(0, ge=0, le=3, description="Index of the chosen highlight moment (0-3)")
     audio_mode: str = Field("original", pattern="^(original|voiceover)$", description="Audio track mode")
     voice_language: str = Field("en", pattern="^(en|ur|hi)$", description="Voice language if voiceover is selected")
 
@@ -72,6 +72,9 @@ async def render_reel_endpoint(
     job = await _get_owned_job(job_id, current_user)
 
     svc = get_reel_service()
+    # render_reel would silently fall back to clip 0 for an index past the job's candidates.
+    if payload.candidate_idx >= len(svc.get_reel_candidates(job)):
+        raise HTTPException(status_code=422, detail="candidate_idx is out of range for this job")
     try:
         result = await svc.render_reel(
             job_id=job_id,

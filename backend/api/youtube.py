@@ -2,11 +2,12 @@
 
 import httpx
 import re
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..services.media_probe import prime_duration_cache
 
 from ..core.config import get_settings
+from ..core.security import get_current_user
 
 
 router = APIRouter(prefix="/api/v1/youtube", tags=["youtube"])
@@ -29,6 +30,9 @@ async def search_videos(
     max_results: int = Query(20, ge=1, le=50),
     license: str = Query("any", pattern="^(any|creativeCommon|youtube)$"),
     include_rights: bool = Query(False, description="Whether to enrich items with status.license from videos.list"),
+    # Every call spends the shared server API key's daily quota, so anonymous
+    # callers must not be able to exhaust it for signed-in users.
+    _user: dict = Depends(get_current_user),
 ):
     api_key = get_settings().REACT_APP_YOUTUBE_API_KEY.strip()
     if not api_key:

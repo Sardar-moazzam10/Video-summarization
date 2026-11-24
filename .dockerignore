@@ -8,3 +8,4 @@ audio_cache
 faiss_index
 *.mp3
 *.wav
+cookies.txt
