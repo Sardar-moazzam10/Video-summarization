@@ -130,3 +130,27 @@ describe('monotonicPercent', () => {
   });
 });
 
+
+describe('progressStepIndex', () => {
+  const { progressStepIndex, PROGRESS_STEPS } = require('./progressState.js');
+
+  test('the status order a real job reported never moves the stepper backwards', () => {
+    // Recorded from a live single-video job: the backend sends generating_video before fusing.
+    const realStatuses = ['transcribing', 'analyzing', 'generating_video', 'fusing', 'summarizing', 'completed'];
+    let reached = -1;
+    const seen = realStatuses.map((status) => { reached = Math.max(reached, progressStepIndex(status)); return reached; });
+    expect(seen).toEqual([0, 1, 2, 2, 3, 3]);
+  });
+
+  test('every pipeline stage belongs to exactly one step', () => {
+    PIPELINE_STAGES.forEach((stage) => {
+      expect(PROGRESS_STEPS.filter((step) => step.statuses.includes(stage))).toHaveLength(1);
+    });
+  });
+
+  test('statuses outside the pipeline do not select a step', () => {
+    ['pending', 'queued', 'error', 'cancelled', undefined].forEach((status) => {
+      expect(progressStepIndex(status)).toBe(-1);
+    });
+  });
+});

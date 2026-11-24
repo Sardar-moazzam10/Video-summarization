@@ -477,7 +477,8 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
     await advance(2100); // first retry after 2 s backoff
     expect(calls).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText('Processing Failed')).not.toBeInTheDocument();
-    expect(screen.getByText('Processing your videos...')).toBeInTheDocument();
+    expect(screen.getByText('Transcribing video...')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
   });
 
   test('repeated network failures end in a visible error instead of an endless spinner', async () => {

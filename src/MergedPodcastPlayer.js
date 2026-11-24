@@ -3,8 +3,11 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
-import { getStepStatus, monotonicPercent, nextVisitedStages } from './utils/progressState.js';
+import { getStepStatus, monotonicPercent, nextVisitedStages, progressStepIndex } from './utils/progressState.js';
 import ResultLayout from './components/result/ResultLayout.jsx';
+import GenerationProgress from './components/progress/GenerationProgress.jsx';
+import { clearActiveJob, setActiveJob } from './utils/activeJob.js';
+import { saveMergeToHistory } from './utils/mergeHistory.js';
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };
 const displayLanguage = (code) => LANGUAGE_NAMES[code] || code || "unsupported";
@@ -32,6 +35,8 @@ const MergedPodcastPlayer = () => {
   // Stages ever seen, so a step badge never regresses to "pending" once shown
   // — see utils/progressState.js for the rewind bug this fixes.
   const [visitedStages, setVisitedStages] = useState(() => new Set());
+  // Furthest waiting-screen step reached; it only moves forward.
+  const [stepIndex, setStepIndex] = useState(-1);
   const [summary, setSummary] = useState('');
   const [audioUrl, setAudioUrl] = useState('');
   const [metadata, setMetadata] = useState(null);
@@ -102,12 +107,20 @@ const MergedPodcastPlayer = () => {
       setStatus(currentStatus);
       setStage(statusData.stage_message || 'Processing...');
       setVisitedStages((prev) => nextVisitedStages(prev, currentStatus));
+      setStepIndex((prev) => Math.max(prev, progressStepIndex(currentStatus)));
       setProgressPercent((prev) => monotonicPercent(prev, statusData.progress_percent || 0));
 
       pollFailuresRef.current = 0;
 
       // Failed/cancelled jobs are terminal: report the job's own reason and
       // stop polling. Checked first so a later /result 4xx can't replace it.
+      // Remembered while it runs so the shell can lead the user back from any page.
+      if (TERMINAL_FAILURE_STATUSES.includes(currentStatus) || currentStatus === 'completed' || currentStatus === 'partial_success') {
+        clearActiveJob(mergeId);
+      } else {
+        setActiveJob(mergeId);
+      }
+
       if (TERMINAL_FAILURE_STATUSES.includes(currentStatus)) {
         setError(statusData.error || (currentStatus === 'cancelled'
           ? 'This job was cancelled.'
@@ -274,29 +287,8 @@ const MergedPodcastPlayer = () => {
 
   const saveToHistory = (resultData) => {
     if (historySavedRef.current) return;
-    const username = JSON.parse(localStorage.getItem('user'))?.username;
-    if (!username) return;
     historySavedRef.current = true;
-    const vids = resultData.used_video_ids || resultData.video_ids || [];
-    // The library shows the video's own title (not a sentence of the summary) so entries are recognisable.
-    const names = vids.map((id) => resultData.source_titles?.[id]).filter(Boolean);
-    const title = names.length === 0
-      ? `Summary of ${vids.length} video${vids.length !== 1 ? 's' : ''}`
-      : names.length === 1 ? names[0] : `${names[0]} + ${names.length - 1} more`;
-    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username,
-        type: 'merge',
-        jobId: mergeId,
-        title,
-        videoCount: vids.length,
-        videoIds: vids.slice(0, 5),
-        ...(resultData.query ? { query: resultData.query } : {}),
-        timestamp: new Date().toISOString(),
-      }),
-    }).catch(() => {});
+    saveMergeToHistory(mergeId, resultData);
   };
 
   const downloadProtectedExport = async (format = 'pdf') => {
@@ -393,9 +385,9 @@ const MergedPodcastPlayer = () => {
       <div style={styles.bgGradient} />
       <div style={styles.bgGrid} />
 
-      <div style={showResults ? { ...styles.container, maxWidth: '1240px' } : styles.container}>
+      <div style={showResults ? { ...styles.container, maxWidth: '1240px' } : isProcessing ? { ...styles.container, maxWidth: '1028px' } : styles.container}>
         {/* Header (the results view has its own header inside ResultLayout) */}
-        {!showResults && (
+        {!showResults && !isProcessing && (
         <motion.div
           style={styles.header}
           initial={{ opacity: 0, y: -20 }}
@@ -416,100 +408,15 @@ const MergedPodcastPlayer = () => {
         </motion.div>
         )}
 
-        {/* Processing State */}
         {isProcessing && (
-          <motion.div
-            style={styles.processingCard}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-          >
-            {/* Queue Position Banner */}
-            {status === 'queued' && (
-              <div
-                style={{
-                  maxWidth: '460px',
-                  margin: '0 auto 20px',
-                  padding: '10px 16px',
-                  background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.18) 0%, rgba(59, 130, 246, 0.1) 100%)',
-                  border: '1px solid rgba(96, 165, 250, 0.45)',
-                  borderRadius: '10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.15)',
-                }}
-              >
-                <div style={{
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  background: '#60a5fa',
-                  boxShadow: '0 0 8px #60a5fa',
-                  flexShrink: 0,
-                }} />
-                <div style={{ textAlign: 'left' }}>
-                  <div style={{ color: '#ffffff', fontSize: '13px', fontWeight: 600 }}>
-                    Job Queued in Worker Pool
-                  </div>
-                  <div style={{ color: '#93c5fd', fontSize: '11px', marginTop: '1px' }}>
-                    Your request is queued safely. Dedicated background worker is picking it up.
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Progress Ring */}
-            <div style={styles.ringContainer}>
-              <svg width="140" height="140" viewBox="0 0 140 140" style={{ transform: 'rotate(-90deg)' }}>
-                <circle cx="70" cy="70" r="60" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="8" />
-                <circle
-                  cx="70" cy="70" r="60" fill="none"
-                  stroke="#478BE0"
-                  strokeWidth="8"
-                  strokeLinecap="round"
-                  strokeDasharray={`${2 * Math.PI * 60}`}
-                  strokeDashoffset={`${2 * Math.PI * 60 * (1 - progressPercent / 100)}`}
-                  style={{ transition: 'stroke-dashoffset 0.5s ease' }}
-                />
-              </svg>
-              <div style={styles.ringLabel}>
-                <span style={styles.ringPercent}>{progressPercent}%</span>
-              </div>
-            </div>
-
-            <p style={styles.stageMessage}>{status === 'queued' ? 'Queued in background worker pool...' : stage}</p>
-
-            {/* Steps */}
-            <div style={styles.stepsRow}>
-              {STAGES.slice(0, 5).map((s, i) => {
-                const stepStatus = getCurrentStepStatus(s.key);
-                return (
-                  <div key={i} style={styles.step}>
-                    <div style={{
-                      ...styles.stepDot,
-                      background: stepStatus === 'complete' ? '#22c55e'
-                        : stepStatus === 'active' ? '#478BE0'
-                        : 'rgba(255,255,255,0.1)',
-                      boxShadow: stepStatus === 'active' ? '0 0 12px rgba(71,139,224,0.4)' : 'none',
-                    }}>
-                      {stepStatus === 'complete' ? (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
-                      ) : (
-                        <span style={{ fontSize: '10px', fontWeight: 700, color: stepStatus === 'active' ? '#fff' : 'rgba(255,255,255,0.3)' }}>{s.icon}</span>
-                      )}
-                    </div>
-                    <span style={{
-                      ...styles.stepLabel,
-                      color: stepStatus === 'active' ? '#fff'
-                        : stepStatus === 'complete' ? 'rgba(255,255,255,0.5)'
-                        : 'rgba(255,255,255,0.25)',
-                    }}>{s.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
+          <GenerationProgress
+            percent={progressPercent}
+            stepIndex={stepIndex}
+            queued={status === 'queued'}
+            message={stage}
+            topic={jobQuery}
+            onBack={handleBack}
+          />
         )}
 
         {/* Completed / Video-Ready State */}
@@ -689,36 +596,6 @@ const styles = {
     fontSize: '1rem',
     color: 'rgba(255,255,255,0.6)',
     margin: 0,
-  },
-  processingCard: {
-    background: 'rgba(17, 24, 39, 0.5)',
-    border: '1px solid rgba(255,255,255,0.06)',
-    borderRadius: '20px',
-    padding: '48px 32px',
-    textAlign: 'center',
-  },
-  ringContainer: {
-    position: 'relative',
-    width: '140px',
-    height: '140px',
-    margin: '0 auto 24px',
-  },
-  ringLabel: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ringPercent: {
-    fontSize: '2rem',
-    fontWeight: 800,
-    color: '#fff',
-  },
-  stageMessage: {
-    fontSize: '1rem',
-    color: 'rgba(255,255,255,0.6)',
-    marginBottom: '32px',
   },
   stepsRow: {
     display: 'flex',

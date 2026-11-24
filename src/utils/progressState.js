@@ -109,3 +109,20 @@ export function monotonicPercent(prevMax, incomingPercent) {
   return Math.max(prevMax, incoming);
 }
 
+/**
+ * The waiting screen's steps. Several backend statuses share a step because the
+ * backend reports them out of order (it sends `generating_video` while it is still
+ * choosing segments, then `fusing`), which made a per-status stepper jump backwards.
+ */
+export const PROGRESS_STEPS = [
+  { key: 'transcripts', label: 'Reading the transcripts', hint: 'Captions for every source', statuses: ['transcribing'] },
+  { key: 'analysis', label: 'Understanding the content', hint: 'Topics and structure', statuses: ['analyzing'] },
+  { key: 'selection', label: 'Selecting the best moments', hint: 'Key concepts and clips', statuses: ['generating_video', 'fusing'] },
+  { key: 'outputs', label: 'Creating the video and summary', hint: 'Highlight video, chapters, takeaways', statuses: ['video_ready', 'summarizing', 'enriching', 'generating_voice'] },
+];
+
+/** Index of the step a status belongs to, or -1 for statuses outside the pipeline (pending, queued). */
+export function progressStepIndex(status) {
+  if (TERMINAL_STATUSES.includes(status)) return PROGRESS_STEPS.length - 1;
+  return PROGRESS_STEPS.findIndex((step) => step.statuses.includes(status));
+}

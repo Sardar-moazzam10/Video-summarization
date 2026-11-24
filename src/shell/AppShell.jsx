@@ -4,6 +4,7 @@ import useDialogA11y from '../utils/useDialogA11y.js';
 import { clearSession } from '../utils/session.js';
 import ShellIcon from './ShellIcon.jsx';
 import CommandPalette from './CommandPalette.jsx';
+import ActiveJobPill from './ActiveJobPill.jsx';
 import useShellState from './useShellState.js';
 import { getMenu, getTabs, isItemActive, readStoredUser } from './shellConfig.js';
 import './shell.css';
@@ -210,7 +211,7 @@ export default function AppShell({ children }) {
         </div>
       </aside>
 
-      <div className="vfs-main">{children}</div>
+      <div className="vfs-main"><ActiveJobPill />{children}</div>
 
       <nav className="vfs-tabbar" aria-label="Quick navigation">
         {tabs.map((it) => {

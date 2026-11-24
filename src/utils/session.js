@@ -1,7 +1,7 @@
 // One place that ends a session. Besides the credentials it clears the working
 // state pages keep in storage, so the next person on this browser never sees the
 // previous user's search results or selected videos.
-const LOCAL_KEYS = ['user', 'access_token', 'refresh_token', 'searchedVideos'];
+const LOCAL_KEYS = ['user', 'access_token', 'refresh_token', 'searchedVideos', 'vf-active-job'];
 const SESSION_KEYS = [
   'searchedVideos', 'normalSearchQuery', 'selectedForMerge',
   'keyword', 'results', 'keywordSelectedVideos',
