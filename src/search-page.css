@@ -13,9 +13,6 @@
 .vf-sr-chip:hover { border-color: rgba(88, 173, 255, 0.55); color: #fff; }
 .vf-sr-chip[aria-pressed='true'] { background: rgba(71, 139, 224, 0.16); border-color: rgba(88, 173, 255, 0.6); color: #fff; }
 
-.vf-sr-spin { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; animation: vf-sr-rot 0.8s linear infinite; }
-@keyframes vf-sr-rot { to { transform: rotate(360deg); } }
-
 .vf-sr-steps { list-style: none; margin: 8px auto 0; padding: 0; max-width: 980px; display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vf-sr-steps li { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: 18px; background: #0f1522; border: 1px solid rgba(255, 255, 255, 0.07); text-align: left; }
 .vf-sr-steps i { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-weight: 700; color: #fff; background: linear-gradient(135deg, #478be0, #8b5cf6); }
@@ -40,4 +37,4 @@
   .vf-sr { padding-left: 12px; padding-right: 12px; }
   .vf-sr-lic { flex-direction: column; align-items: flex-start; }
 }
-@media (prefers-reduced-motion: reduce) { .vf-sr-spin, .vf-sr-skel div, .vf-sr-skel span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vf-sr-skel div, .vf-sr-skel span { animation: none; } }

@@ -410,7 +410,7 @@ async def ask_job_question(
         vid = seg["video_id"]
         citations.append(CitationItem(
             video_id=vid,
-            video_title=video_titles.get(vid, f"Video {vid[:6]}"),
+            video_title=video_titles.get(vid, "Source video"),
             timestamp_seconds=round(seg["start_time"], 2),
             timestamp_label=_format_timestamp(seg["start_time"]),
             snippet=_clean_snippet(seg["text"], 18),

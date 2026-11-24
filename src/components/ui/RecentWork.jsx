@@ -1,0 +1,103 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
+import ShellIcon from '../../shell/ShellIcon.jsx';
+import { TYPES, targetFor, timeAgo, toCard } from '../../panel_pages/libraryModel.js';
+import '../../panel_pages/library.css';
+import './RecentWork.css';
+
+const TYPE_ICON = { merge: 'film', search: 'search', watch: 'play', 'transcript-view': 'doc' };
+
+const storedUsername = () => {
+  try { return JSON.parse(localStorage.getItem('user'))?.username || ''; } catch { return ''; }
+};
+
+/**
+ * The user's own recent work on a page's start screen: real cards (summaries, watched
+ * videos, transcripts) and their recent searches, so the page opens on what they made
+ * rather than on an empty form. `fallback` is shown to someone who has nothing yet.
+ */
+export default function RecentWork({ title, types, limit = 6, onPickSearch, fallback = null }) {
+  const [rows, setRows] = useState(null); // null while loading
+  const username = useMemo(storedUsername, []);
+
+  useEffect(() => {
+    if (!username) { setRows([]); return undefined; }
+    const controller = new AbortController();
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user-history/${username}`, { signal: controller.signal })
+      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+      .then((data) => setRows(Array.isArray(data) ? data : []))
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        // The page works without this row; it just opens on the fallback.
+        console.error('Could not load recent work:', err);
+        setRows([]);
+      });
+    return () => controller.abort();
+  }, [username]);
+
+  const cards = useMemo(
+    () => (rows || []).filter((r) => types.includes(r.type)).map(toCard).filter((c) => targetFor(c.raw)).slice(0, limit),
+    [rows, types, limit]
+  );
+  const searches = useMemo(() => {
+    if (!onPickSearch) return [];
+    const seen = new Set();
+    return (rows || [])
+      .filter((r) => r.type === 'search' && r.query && !seen.has(r.query.toLowerCase()) && seen.add(r.query.toLowerCase()))
+      .map((r) => r.query)
+      .slice(0, 6);
+  }, [rows, onPickSearch]);
+
+  if (rows === null) return null;
+  if (cards.length === 0 && searches.length === 0) return fallback;
+
+  return (
+    <section className="vf-recent" aria-label={title}>
+      {searches.length > 0 && (
+        <div className="vf-recent-searches">
+          <span>Search again</span>
+          {searches.map((q) => (
+            <button key={q} type="button" onClick={() => onPickSearch(q)}>
+              <ShellIcon name="retry" size={14} />{q}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {cards.length > 0 && (
+        <>
+          <div className="vf-recent-head">
+            <h2>{title}</h2>
+            <Link to="/history">View all<ShellIcon name="arrow" size={14} /></Link>
+          </div>
+          <ul className="vf-lib-grid vf-recent-grid">
+            {cards.map((card) => {
+              const target = targetFor(card.raw);
+              return (
+                <li key={card.key} className="vf-lib-card">
+                  <Link className="vf-lib-open" to={target.to} state={target.state} aria-label={`Open ${card.title}`}>
+                    <div className="vf-lib-media">
+                      {card.thumbs.length ? (
+                        <div className={`vf-lib-thumbs vf-lib-thumbs--${card.thumbs.length}`} aria-hidden="true">
+                          {card.thumbs.map((src) => <img key={src} src={src} alt="" loading="lazy" />)}
+                        </div>
+                      ) : (
+                        <div className={`vf-lib-ph vf-lib-ph--${card.type}`} aria-hidden="true"><ShellIcon name={TYPE_ICON[card.type]} size={34} /></div>
+                      )}
+                      <span className={`vf-lib-tag vf-lib-tag--${card.type}`}>{TYPES[card.type].label}</span>
+                    </div>
+                    <div className="vf-lib-body">
+                      <h3 className="vf-lib-title">{card.title}</h3>
+                      <p className="vf-lib-meta">{card.meta} · {timeAgo(card.timestamp)}</p>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

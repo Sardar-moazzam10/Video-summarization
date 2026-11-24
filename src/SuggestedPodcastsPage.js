@@ -6,6 +6,8 @@ import VideoList from './VideoList.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
 import { SOURCE_LIMIT_MESSAGE, toggleSource } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
+import PageGuide from './components/ui/PageGuide.jsx';
+import RecentWork from './components/ui/RecentWork.jsx';
 import './SuggestedPage.css';
 import { API_BASE_URL } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
@@ -44,6 +46,8 @@ const ICON_SPARK = '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.
 const Svg = ({ paths, className }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: paths }} />
 );
+
+const RECENT_TYPES = ['watch', 'merge'];
 
 const SuggestedPodcastsPage = () => {
   const navigate = useNavigate();
@@ -210,6 +214,24 @@ const SuggestedPodcastsPage = () => {
             />
             Loading videos for <strong style={{ color: '#fff' }}>{selectedTopic}</strong>…
           </div>
+        )}
+
+        {!loading && videos.length === 0 && !error && (
+          <RecentWork
+            title="Jump back in"
+            types={RECENT_TYPES}
+            fallback={
+          <PageGuide
+            id="discover"
+            steps={[
+              { icon: 'compass', title: 'Pick a topic', text: 'Choose one of the topic tiles, or search any subject that is not listed.' },
+              { icon: 'grid', title: 'Select your videos', text: 'Click result cards to add them to your selection, up to 5 sources.' },
+              { icon: 'film', title: 'Generate the summary', text: 'Get one summary across all selected videos, with chapters and key takeaways.' },
+            ]}
+            outcome="one summary that combines the best of several videos on the same topic."
+          />
+            }
+          />
         )}
 
         {/* Error */}

@@ -46,8 +46,10 @@ test('fetching shows timestamped entries and logs a transcript-view history item
   expect(screen.getByText('00:01:05')).toBeInTheDocument();
   expect(screen.getByText('2 entries')).toBeInTheDocument();
 
-  await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
-  const [url, init] = authenticatedFetch.mock.calls[0];
+  // The start screen also reads the history (a GET) for its recent-transcripts row.
+  const writes = () => authenticatedFetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  const [url, init] = writes()[0];
   expect(url).toMatch(/\/api\/v1\/auth\/user-history$/);
   const body = JSON.parse(init.body);
   expect(body).toMatchObject({ username: 'qa', type: 'transcript-view', videoId: 'abc123' });

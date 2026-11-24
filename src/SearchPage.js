@@ -13,6 +13,7 @@ import { extractErrorMessage } from './utils/apiError.js';
 import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import { clearSession } from './utils/session.js';
+import RecentWork from './components/ui/RecentWork.jsx';
 
 const EXAMPLE_QUERIES = [
   'Lex Fridman Podcast',
@@ -33,6 +34,8 @@ export const buildMergeRequest = (videoIds, durationMinutes, query, allowPartial
   discovery_query: (query || '').trim() || undefined,
   ...(allowPartial ? { allow_partial_sources: true } : {}),
 });
+
+const RECENT_TYPES = ['merge'];
 
 const SearchPage = () => {
   const [videos, setVideos] = useState([]);
@@ -397,11 +400,18 @@ const SearchPage = () => {
             />
           </>
         ) : !isLoading ? (
+          <RecentWork
+            title="Your recent summaries"
+            types={RECENT_TYPES}
+            onPickSearch={(q) => handleSearch(q, licenseFilter)}
+            fallback={
           <ol className="vf-sr-steps" aria-label="How it works">
             <li><i>1</i><div><b>Search a topic or title</b><span>Type any YouTube video title or subject, for example “Andrew Huberman sleep”.</span></div></li>
             <li><i>2</i><div><b>Select your videos</b><span>Click a result card to add it to your selection, up to 5 sources.</span></div></li>
             <li><i>3</i><div><b>Generate the summary</b><span>Get chapters, key takeaways and a highlight reel in the original voices.</span></div></li>
           </ol>
+            }
+          />
         ) : null}
       </div>
 

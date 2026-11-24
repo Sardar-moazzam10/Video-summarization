@@ -11,6 +11,8 @@ import RightsBadge from './components/rights/RightsBadge.jsx';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
 import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
+import PageGuide from './components/ui/PageGuide.jsx';
+import RecentWork from './components/ui/RecentWork.jsx';
 
 // Concrete, spoken-aloud phrases — the kind of thing that shows up in a
 // transcript but almost never in a video title.
@@ -51,6 +53,8 @@ export const buildKeywordMergeRequest = (videoIds, durationMinutes, term) => {
     selected_keywords: selectedKeywordsFromInput(normalizedTerm),
   };
 };
+
+const RECENT_TYPES = ['merge'];
 
 const SearchByKeywordsPage = () => {
   const [keyword, setKeyword] = useState('');
@@ -726,17 +730,22 @@ const SearchByKeywordsPage = () => {
 
         {/* Initial landing empty state */}
         {!loading && !hasSearched && results.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-            style={styles.emptyState}
-          >
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(71,139,224,0.25)" strokeWidth="1.5" style={{ margin: '0 auto' }} aria-hidden="true">
-              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-            </svg>
-            <p style={styles.emptyText}>Search for a keyword to find matching video transcripts</p>
-          </motion.div>
+          <RecentWork
+            title="Your recent summaries"
+            types={RECENT_TYPES}
+            onPickSearch={(q) => navigate(`/search/${encodeURIComponent(q)}`)}
+            fallback={
+          <PageGuide
+            id="keyword"
+            steps={[
+              { icon: 'tag', title: 'Enter a keyword', text: 'Type a concept, term or phrase, for example “Support Vector Machine”.' },
+              { icon: 'play', title: 'Jump to the moment', text: 'We scan the subtitles of the top 10 results and show where it is spoken.' },
+              { icon: 'film', title: 'Summarize those parts', text: 'Select the videos you want and get one summary of just those moments.' },
+            ]}
+            outcome="a summary built from the parts of each video that actually cover your keyword."
+          />
+            }
+          />
         )}
       </div>
 

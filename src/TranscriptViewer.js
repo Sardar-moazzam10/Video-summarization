@@ -4,10 +4,14 @@ import useSessionState from './utils/useSessionState.js';
 import { motion } from 'framer-motion';
 import { fetchTranscript } from './api.js';
 import { fetchVideos } from './youtubeApi.js';
+import PageGuide from './components/ui/PageGuide.jsx';
+import RecentWork from './components/ui/RecentWork.jsx';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 
 const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
+
+const RECENT_TYPES = ['transcript-view'];
 
 const TranscriptViewer = () => {
   const { videoId: urlVideoId } = useParams();
@@ -318,6 +322,24 @@ const TranscriptViewer = () => {
             </button>
           </div>
         </motion.div>
+        )}
+
+        {!transcript.length && !loading && !searching && !results && (
+          <RecentWork
+            title="Your recent transcripts"
+            types={RECENT_TYPES}
+            fallback={
+          <PageGuide
+            id="transcript"
+            steps={[
+              { icon: 'search', title: 'Find a video', text: 'Paste a YouTube link or ID, or search by title or topic.' },
+              { icon: 'doc', title: 'Read the transcript', text: 'See every line of speech with its timestamp, in the video’s own words.' },
+              { icon: 'arrow', title: 'Copy or download', text: 'Copy it, or save it as a text file with or without timestamps.' },
+            ]}
+            outcome="a full transcript you can search, quote from and reuse in your own content."
+          />
+            }
+          />
         )}
 
         {/* Loading */}

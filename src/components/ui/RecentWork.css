@@ -1,0 +1,22 @@
+/* The user's recent work on a page's start screen. Cards reuse the Library styles (vf-lib-). */
+.vf-recent { max-width: 1152px; margin: 28px auto 0; text-align: left; color: #fff; font-family: 'Inter', system-ui, sans-serif; }
+.vf-recent-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+.vf-recent-head h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+.vf-recent-head a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13.5px; font-weight: 600; color: #8ecaff; text-decoration: none; white-space: nowrap; }
+.vf-recent-head a:hover { color: #fff; }
+.vf-recent-head a:focus-visible, .vf-recent-searches button:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; border-radius: 8px; }
+.vf-recent-grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+
+.vf-recent-searches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 22px; }
+.vf-recent-searches span { font-size: 12.5px; color: rgba(255, 255, 255, 0.55); margin-right: 2px; }
+.vf-recent-searches button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.13); background: rgba(255, 255, 255, 0.03); color: rgba(255, 255, 255, 0.8); font: inherit; font-size: 13px; cursor: pointer; transition: 0.15s; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vf-recent-searches button:hover { border-color: rgba(88, 173, 255, 0.55); color: #fff; background: rgba(71, 139, 224, 0.13); }
+.vf-recent-searches .vfs-ic { flex: none; color: #58adff; }
+
+@media (max-width: 760px) {
+  .vf-recent { margin-top: 22px; }
+  .vf-recent-grid { grid-template-columns: 1fr; }
+  .vf-recent-searches { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .vf-recent-searches::-webkit-scrollbar { display: none; }
+  .vf-recent-searches button { flex: none; }
+}

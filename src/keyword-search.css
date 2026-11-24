@@ -37,3 +37,8 @@
   .vf-kw-go { width: 100%; }
   .vf-kw-info button { margin-left: 0; }
 }
+
+/* Spinner inside the Search button (the search box is shared by several pages). */
+.vf-sr-spin { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; animation: vf-sr-rot 0.8s linear infinite; }
+@keyframes vf-sr-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .vf-sr-spin { animation: none; } }

@@ -45,6 +45,7 @@ from ..services.duration_profiles import (
 )
 from ..services.media_probe import format_duration, get_durations
 from ..services.job_recovery import ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL
+from ..services.user_messages import friendly_error, friendly_warning, stage_text
 from ..services.transcript_service import extract_video_id, _BARE_ID_PATTERN
 from ..services.fusion_engine import get_fusion_engine
 from ..core.database import get_database
@@ -780,7 +781,7 @@ async def create_merge_job(
         job_id=job.job_id,
         status=job.status,
         progress_percent=job.progress_percent,
-        stage_message=job.stage_message,
+        stage_message=stage_text(job.status, job.stage_message),
         estimated_seconds=estimated_seconds,
         summary_scope=job.summary_scope,
         source_scope=job.source_scope,
@@ -879,9 +880,9 @@ async def get_job_status(
             job_id=job.job_id,
             status=job.status,
             progress_percent=job.progress_percent,
-            stage_message=job.stage_message,
-            error=job.error,
-            warning=job.warning,
+            stage_message=stage_text(job.status, job.stage_message),
+            error=friendly_error(job.error),
+            warning=friendly_warning(job.warning),
             summary_scope=job.summary_scope,
             source_scope=job.source_scope,
             discovery_query=job.discovery_query,
@@ -902,9 +903,9 @@ async def get_job_status(
         job_id=job_data["job_id"],
         status=job_data["status"],
         progress_percent=job_data["progress_percent"],
-        stage_message=job_data["stage_message"],
-        error=_job_error(job_data),
-        warning=job_data.get("warning"),
+        stage_message=stage_text(job_data["status"], job_data["stage_message"]),
+        error=friendly_error(_job_error(job_data)),
+        warning=friendly_warning(job_data.get("warning")),
         summary_scope=job_data.get("summary_scope"),
         source_scope=job_data.get("source_scope"),
         discovery_query=job_data.get("discovery_query"),
@@ -1142,8 +1143,8 @@ async def get_job_result(
         "selection_trace": job_data.get("selection_trace", []),
         "summarization_decision": job_data.get("summarization_decision"),
         "selection_mode": job_data.get("selection_mode", "legacy"),
-        "warning": job_data.get("warning"),
-        "error": _job_error(job_data),
+        "warning": friendly_warning(job_data.get("warning")),
+        "error": friendly_error(_job_error(job_data)),
         "metadata": cleaned_metadata,
         # Language-abort fields — present on language-abort jobs so the frontend
         # can skip QualityPanel and show the correct unavailable-summary state
@@ -1584,7 +1585,7 @@ async def stream_job_progress(
                 data = {
                     "status": job.status.value if hasattr(job.status, "value") else job.status,
                     "progress_percent": job.progress_percent,
-                    "stage_message": job.stage_message,
+                    "stage_message": stage_text(job.status, job.stage_message),
                 }
             else:
                 # Fallback: check database
@@ -1596,7 +1597,7 @@ async def stream_job_progress(
                 data = {
                     "status": job_data["status"],
                     "progress_percent": job_data["progress_percent"],
-                    "stage_message": job_data["stage_message"],
+                    "stage_message": stage_text(job_data["status"], job_data["stage_message"]),
                 }
 
             yield f"data: {json.dumps(data)}\n\n"
