@@ -26,28 +26,43 @@ export const timeAgo = (value, now = new Date()) => {
 
 export const TYPES = {
   merge: { label: 'Summary', filter: 'Summaries' },
+  reel: { label: 'Reel', filter: 'Reels' },
   search: { label: 'Search', filter: 'Searches' },
   watch: { label: 'Watched', filter: 'Watched' },
   'transcript-view': { label: 'Transcript', filter: 'Transcripts' },
 };
 
-export const FILTERS = ['all', 'merge', 'search', 'watch', 'transcript-view'];
+export const FILTERS = ['all', 'merge', 'reel', 'search', 'watch', 'transcript-view'];
+
+// The page an item was started from. Items saved before this was recorded have none.
+export const ORIGINS = { search: 'Search', keyword: 'Keyword search', discover: 'Discover', reels: 'Reels' };
+export const ORIGIN_FILTERS = ['any', 'search', 'keyword', 'discover', 'reels'];
+
+// A rendered reel (from /reel/mine) as a library item.
+export const reelToItem = (reel) => ({ ...reel, type: 'reel', origin: 'reels', timestamp: reel.created_at });
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export const toCard = (item) => {
   const type = TYPES[item.type] ? item.type : 'search';
-  const ids = type === 'merge' ? (item.videoIds || []) : [item.videoId];
+  const origin = ORIGINS[item.origin] ? item.origin : null;
+  // A search keeps the id of its top result, so its card has a face too.
+  const ids = type === 'merge' || type === 'search' ? (item.videoIds || [])
+    : type === 'reel' ? [item.video_id] : [item.videoId];
   const thumbs = ids.map(thumbUrl).filter(Boolean).slice(0, 3);
   let title = item.title || item.query || item.videoId || 'Untitled';
   let meta = '';
   if (type === 'merge') {
     const n = item.videoCount || (item.videoIds || []).length || 1;
     title = item.title || `Summary of ${plural(n, 'video')}`;
-    meta = item.query ? `${plural(n, 'video')} · “${item.query}”` : plural(n, 'video');
+    meta = [plural(n, 'video'), origin && ORIGINS[origin], item.query && `“${item.query}”`].filter(Boolean).join(' · ');
+  } else if (type === 'reel') {
+    title = item.source_title || item.title || 'Reel';
+    meta = [item.source_title && item.title, item.audio_mode === 'voiceover' ? 'AI narrator' : 'Original audio']
+      .filter(Boolean).join(' · ');
   } else if (type === 'search') {
     title = item.query || item.title || 'Search';
-    meta = 'Search';
+    meta = origin === 'keyword' ? 'Keyword search' : origin === 'search' ? 'Title search' : 'Search';
   } else if (type === 'transcript-view') {
     title = item.title || 'YouTube video';
     meta = 'Transcript viewed';
@@ -56,8 +71,8 @@ export const toCard = (item) => {
     meta = 'Watched';
   }
   return {
-    key: `${item.type}:${item.jobId || item.videoId || item.query || ''}:${item.timestamp}`,
-    type, title, meta, thumbs, timestamp: item.timestamp, raw: item,
+    key: `${item.type}:${item.jobId || item.job_id || item.videoId || item.query || ''}:${item.reel_id || item.origin || ''}:${item.timestamp}`,
+    type, origin, title, meta, thumbs, timestamp: item.timestamp, raw: item,
   };
 };
 
@@ -65,7 +80,10 @@ export const toCard = (item) => {
 export const targetFor = (item) => {
   switch (item.type) {
     case 'merge': return item.jobId ? { to: `/merged-player/${item.jobId}` } : null;
-    case 'search': return { to: `/search/${encodeURIComponent(item.query || '')}`, state: { fromHistory: true } };
+    case 'search':
+      // A title search reopens on the Search page; keyword (and older, unlabelled) ones on Keyword search.
+      if (item.origin === 'search') return { to: '/search-by-title', state: { query: item.query || '' } };
+      return { to: `/search/${encodeURIComponent(item.query || '')}`, state: { fromHistory: true } };
     case 'watch': return item.videoId ? { to: `/video-player/${encodeURIComponent(item.videoId)}` } : null;
     case 'transcript-view': return item.videoId ? { to: `/transcript-viewer/${encodeURIComponent(item.videoId)}` } : null;
     default: return null;
@@ -75,6 +93,29 @@ export const targetFor = (item) => {
 export const matchesQuery = (card, query) => {
   const q = query.trim().toLowerCase();
   return !q || card.title.toLowerCase().includes(q) || card.meta.toLowerCase().includes(q);
+};
+
+export const countByOrigin = (cards) => {
+  const counts = { any: cards.length };
+  ORIGIN_FILTERS.slice(1).forEach((o) => { counts[o] = cards.filter((c) => c.origin === o).length; });
+  return counts;
+};
+
+// Summaries of the same videos become one card: the newest, carrying the older ones as `versions`.
+export const groupVersions = (cards) => {
+  const firstOf = new Map();
+  const out = [];
+  cards.forEach((card) => {
+    const ids = card.type === 'merge' ? (card.raw.videoIds || []) : [];
+    if (!ids.length) { out.push(card); return; }
+    const key = [...ids].sort().join(',');
+    const first = firstOf.get(key);
+    if (first) { first.versions.push(card); return; }
+    const head = { ...card, versions: [] };
+    firstOf.set(key, head);
+    out.push(head);
+  });
+  return out;
 };
 
 export const countByFilter = (cards) => {

@@ -5,7 +5,7 @@ import {
 describe('isPlatformPath', () => {
   test.each([
     '/search-by-title', '/search-by-keywords', '/search/machine%20learning', '/transcript-viewer/abc',
-    '/suggested-podcasts', '/merged-player/123', '/merge-preview', '/video-player/abc', '/reels',
+    '/suggested-podcasts', '/merged-player/123', '/video-player/abc', '/reels',
     '/account-info', '/security', '/history', '/admin-stats', '/admin-users', '/admin-history',
   ])('%s is inside the shell', (path) => expect(isPlatformPath(path)).toBe(true));
 
@@ -60,7 +60,7 @@ describe('isItemActive', () => {
   const keywords = getMenu('user')[0][1][1];
 
   test('the Search item stays active across the whole summarise flow', () => {
-    ['/search-by-title', '/merge-preview', '/summarized-player', '/merged-player/abc', '/video-player/xyz']
+    ['/search-by-title', '/merged-player/abc', '/video-player/xyz']
       .forEach((p) => expect(isItemActive(search, p)).toBe(true));
   });
 

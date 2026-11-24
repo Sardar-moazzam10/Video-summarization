@@ -1,0 +1,54 @@
+/* Reel preview dialog. Prefixed rm-. */
+.rm-overlay { position: fixed; inset: 0; z-index: 9999; display: flex; padding: clamp(10px, 3vw, 24px); background: rgba(2, 4, 12, 0.86); backdrop-filter: blur(10px); }
+.rm-panel {
+  position: relative; margin: auto; width: 100%; max-width: 780px; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  border-radius: 26px; overflow: hidden; color: #fff; font-family: 'Inter', system-ui, sans-serif;
+  background: #0b101c; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 40px 100px rgba(0, 0, 0, 0.75), 0 0 80px rgba(99, 102, 241, 0.16);
+}
+.rm-panel:focus { outline: none; }
+
+.rm-close { position: absolute; right: 14px; top: 14px; z-index: 3; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; border: 0; cursor: pointer; color: rgba(255, 255, 255, 0.75); background: rgba(255, 255, 255, 0.07); transition: background 0.15s, color 0.15s; }
+.rm-close:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.rm-panel :focus-visible { outline: 2px solid #58adff; outline-offset: 2px; }
+
+/* the reel itself, on a soft coloured stage */
+.rm-stage { display: grid; place-items: center; padding: 28px 32px; background: radial-gradient(circle at 30% 20%, rgba(139, 92, 246, 0.32), transparent 60%), radial-gradient(circle at 70% 85%, rgba(71, 139, 224, 0.28), transparent 60%), #070a14; }
+.rm-phone {
+  /* 9:16, capped by the window height so the dialog never needs scrolling on a laptop. */
+  width: clamp(170px, min(270px, calc((100vh - 130px) * 0.5625)), 270px); aspect-ratio: 9 / 16; border-radius: 30px; overflow: hidden; background: #000;
+  border: 5px solid #1c2338; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 30px 60px rgba(0, 0, 0, 0.6);
+}
+.rm-phone video { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.rm-side { display: flex; flex-direction: column; min-width: 0; padding: 30px 28px 26px; }
+.rm-eyebrow { display: inline-flex; align-items: center; gap: 7px; margin: 0 44px 12px 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #c4b5fd; }
+.rm-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.rm-clip { margin: 6px 0 0; font-size: 13.5px; color: rgba(255, 255, 255, 0.6); }
+.rm-facts { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.rm-facts li { padding: 5px 11px; border-radius: 999px; font-size: 12.5px; color: rgba(255, 255, 255, 0.82); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); font-variant-numeric: tabular-nums; }
+
+.rm-license { display: flex; gap: 12px; margin-top: 18px; padding: 13px 14px; border-radius: 14px; border: 1px solid rgba(168, 85, 247, 0.3); background: rgba(168, 85, 247, 0.09); }
+.rm-license .vfs-ic { flex: none; margin-top: 1px; color: #c4b5fd; }
+.rm-license b { display: block; font-size: 13.5px; font-weight: 600; }
+.rm-license span { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.68); }
+.rm-license--ok { border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.09); }
+.rm-license--ok .vfs-ic { color: #4ade80; }
+
+.rm-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 22px; }
+.rm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 13px; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; text-decoration: none; color: rgba(255, 255, 255, 0.88); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); transition: filter 0.18s, transform 0.18s, border-color 0.18s; }
+.rm-btn:hover { border-color: rgba(255, 255, 255, 0.3); }
+.rm-btn--primary { flex: 1 1 170px; color: #fff; border: 0; background: linear-gradient(135deg, #478be0, #8b5cf6); box-shadow: 0 12px 34px rgba(99, 102, 241, 0.45); }
+.rm-btn--primary:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.rm-tags { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.45); overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .rm-panel { grid-template-columns: 1fr; max-width: 420px; }
+  .rm-stage { padding: 22px 16px 18px; }
+  .rm-phone { width: clamp(150px, min(220px, 58vw, calc((100vh - 400px) * 0.5625)), 220px); border-radius: 26px; }
+  .rm-side { padding: 18px 18px 20px; }
+  .rm-eyebrow { margin-right: 0; }
+  .rm-actions { padding-top: 18px; }
+  .rm-btn { flex: 1 1 130px; }
+  .rm-btn--primary { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .rm-btn, .rm-close { transition: none; } }

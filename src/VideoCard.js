@@ -1,9 +1,29 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { API_BASE_URL } from './config/api.js';
-import RightsBadge from './components/rights/RightsBadge.jsx';
 import './VideoCard.css';
+
+const clock = (seconds) => {
+  const total = Math.max(0, Math.round(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+
+// What the license recorded by YouTube lets the user do, in a few words. Never promises
+// more than the record says: an unverified video is called unverified.
+const licenseOf = (rights) => {
+  const verified = rights?.verified_metadata;
+  if (verified && (rights.youtube_license === 'creativeCommon' || rights.license_identifier?.includes('CC BY'))) {
+    return { tone: 'cc', short: 'CC BY', line: 'Creative Commons · credit required', detail: 'Verified Creative Commons Attribution (CC BY) on YouTube. Eligible by recorded rights; attribution required.' };
+  }
+  if (verified && rights.youtube_license === 'youtube') {
+    return { tone: 'std', short: 'Standard', line: 'Standard license · publishing not verified', detail: 'Standard YouTube License. Copyright restrictions may apply. Playback and summary allowed; publication or export not verified.' };
+  }
+  return { tone: 'none', short: 'Unverified', line: 'Rights not verified', detail: 'Rights were not verified with YouTube.' };
+};
 
 const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMerge }) => {
   const navigate = useNavigate();
@@ -14,7 +34,6 @@ const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMer
   const snippet = video?.snippet || {};
   const title = snippet?.title || 'Title Not Available';
   const channelTitle = snippet?.channelTitle || '';
-  const description = snippet?.description || '';
   const thumbnailUrl =
     (!imgError && (snippet?.thumbnails?.medium?.url || snippet?.thumbnails?.default?.url)) ||
     `https://img.youtube.com/vi/${video?.id?.videoId || video?.id}/mqdefault.jpg`;
@@ -50,119 +69,86 @@ const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMer
     if (videoId && onToggleSelectForMerge) onToggleSelectForMerge(videoId);
   };
 
+  const selectable = Boolean(videoId && onToggleSelectForMerge);
+  const license = licenseOf(video?.rights);
+  const duration = Number.isFinite(video?.duration_seconds) ? clock(video.duration_seconds) : null;
+
   return (
     <motion.div
-      className={`vc-card ${isSelected ? 'vc-card--selected' : ''}`}
+      className={`vc-card vc-card--v2 ${isSelected ? 'vc-card--selected' : ''}`}
       layout
       whileHover={{ y: -4 }}
       transition={{ duration: 0.2 }}
     >
-      {/* Thumbnail */}
-      <div className="vc-thumb" onClick={onToggleSelectForMerge ? handleSelect : undefined}
-           style={{ cursor: onToggleSelectForMerge ? 'pointer' : 'default' }}>
+      {/* Thumbnail: the whole image selects the video */}
+      <div className="vc-thumb" onClick={selectable ? handleSelect : undefined}
+           style={{ cursor: selectable ? 'pointer' : 'default' }}>
         <img
           src={thumbnailUrl}
-          alt={title}
+          alt=""
           className="vc-thumb-img"
+          loading="lazy"
           onError={() => setImgError(true)}
         />
-        {/* License Pill */}
-        {video?.rights?.verified_metadata && (
-          <span style={{
-            position: 'absolute',
-            top: '8px',
-            left: '8px',
-            padding: '2px 7px',
-            borderRadius: '4px',
-            fontSize: '10px',
-            fontWeight: 600,
-            background: video?.rights?.youtube_license === 'creativeCommon' ? 'rgba(30, 64, 175, 0.9)' : 'rgba(31, 41, 55, 0.85)',
-            color: video?.rights?.youtube_license === 'creativeCommon' ? '#93c5fd' : '#9ca3af',
-            border: video?.rights?.youtube_license === 'creativeCommon' ? '1px solid rgba(96, 165, 250, 0.4)' : '1px solid rgba(75, 85, 99, 0.4)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 2,
-          }}>
-            {video?.rights?.youtube_license === 'creativeCommon' ? '⚖️ CC BY' : 'Standard'}
+        <span className="vc-shade" aria-hidden="true" />
+        <span className={`vc-lic vc-lic--${license.tone}`}>{license.short}</span>
+        {duration && <span className="vc-dur">{duration}</span>}
+        {selectable && (
+          <span className={`vc-pick${isSelected ? ' is-on' : ''}`} aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
           </span>
         )}
-        {/* Selection overlay */}
-        <AnimatePresence>
-          {isSelected && (
-            <motion.div
-              className="vc-select-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-            >
-              <div className="vc-check">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Play icon on hover */}
-        <div className="vc-play-hint">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-        </div>
       </div>
 
       {/* Body */}
       <div className="vc-body">
         <h3 className="vc-title" title={title}>{title}</h3>
         {channelTitle && <p className="vc-channel">{channelTitle}</p>}
-        <div className="my-1">
-          <RightsBadge rights={video?.rights} />
-        </div>
-        {description && (
-          <p className="vc-desc">{description.slice(0, 100)}{description.length > 100 ? '…' : ''}</p>
-        )}
+        <p className={`vc-rights vc-rights--${license.tone}`} title={license.detail}>{license.line}</p>
       </div>
 
       {/* Footer */}
-      <div className="vc-footer">
-        {/* Select toggle */}
-        {videoId && onToggleSelectForMerge && (
+      <div className="vc-footer vc-footer--row">
+        {selectable && (
           <button
+            type="button"
             className={`vc-select-btn ${isSelected ? 'vc-select-btn--active' : ''}`}
             onClick={handleSelect}
+            aria-pressed={isSelected}
           >
             {isSelected ? (
               <>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
                 Selected
               </>
             ) : (
               <>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-                Add to Merge
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Add to summary
               </>
             )}
           </button>
         )}
 
-        <div className="vc-actions">
-          <button className="vc-btn vc-btn--primary" onClick={handleWatchHere} disabled={loading}>
-            {loading ? (
-              <span className="vc-spinner" />
-            ) : (
-              <>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                Watch
-              </>
-            )}
-          </button>
-          {videoId && (
-            <button className="vc-btn vc-btn--ghost" onClick={handleWatchYouTube} title="Open on YouTube">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 0 0 2.12 2.14C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.02V8.98L15.5 12l-5.75 3.02z"/>
-              </svg>
-              YouTube
-            </button>
+        <button type="button" className="vc-btn vc-btn--ghost vc-btn--fit" onClick={handleWatchHere} disabled={loading}>
+          {loading ? (
+            <span className="vc-spinner" />
+          ) : (
+            <>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Watch
+            </>
           )}
-        </div>
+        </button>
+        {videoId && (
+          <button type="button" className="vc-btn vc-btn--ghost vc-btn--icon" onClick={handleWatchYouTube} aria-label="Open on YouTube">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 0 0 2.12 2.14C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.02V8.98L15.5 12l-5.75 3.02z"/>
+            </svg>
+          </button>
+        )}
       </div>
     </motion.div>
   );

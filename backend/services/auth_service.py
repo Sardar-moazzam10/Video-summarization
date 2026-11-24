@@ -53,6 +53,7 @@ HISTORY_LIMIT = 500  # newest entries returned per user; bounds payload size and
 class AuthService:
     def __init__(self, db):
         self.users = db["users"]
+        self._db = db
         self.history = db["history"]
         self.password_resets = db["password_resets"]
 
@@ -437,10 +438,28 @@ class AuthService:
         if kind in ("watch", "transcript-view") and item.get("videoId"):
             return {"type": kind, "videoId": item["videoId"]}
         if kind == "search" and item.get("query"):
-            return {"type": kind, "query": item["query"]}
+            # A title search and a keyword search for the same words are two different entries.
+            key = {"type": kind, "query": item["query"]}
+            if item.get("origin"):
+                key["origin"] = item["origin"]
+            return key
         return None
 
+    async def _known_title(self, video_id: str) -> Optional[str]:
+        """A video's title from any of the user's earlier jobs, for entries saved from a pasted link."""
+        job = await self._db["jobs"].find_one(
+            {"rights_snapshot.sources": {"$elemMatch": {"source_id": video_id, "title": {"$nin": [None, ""]}}}},
+            {"rights_snapshot.sources.$": 1},
+        )
+        sources = ((job or {}).get("rights_snapshot") or {}).get("sources") or []
+        return sources[0].get("title") if sources else None
+
     async def save_history(self, history_data: dict) -> bool:
+        if (
+            history_data.get("type") in ("watch", "transcript-view")
+            and history_data.get("videoId") and not history_data.get("title")
+        ):
+            history_data = {**history_data, "title": await self._known_title(history_data["videoId"])}
         key = self._history_key(history_data)
         if key is None:
             await self.history.insert_one(history_data)
@@ -454,7 +473,8 @@ class AuthService:
         return True
 
     async def record_started_summary(
-        self, username: str, job_id: str, video_ids: list, query: Optional[str] = None
+        self, username: str, job_id: str, video_ids: list, query: Optional[str] = None,
+        origin: Optional[str] = None,
     ) -> None:
         """Library entry written the moment a summary starts.
 
@@ -468,6 +488,7 @@ class AuthService:
             "videoCount": count,
             "videoIds": list(video_ids)[:5],
             "query": query,
+            "origin": origin,
             "timestamp": datetime.utcnow(),
         }
         await self.history.update_one(

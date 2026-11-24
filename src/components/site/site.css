@@ -1,0 +1,33 @@
+/* Shared top bar (vf-pub-) and footer (vf-foot-) for pages outside the landing page. */
+.vf-pub { --page-top: 40px; }
+.vf-pub-head { position: sticky; top: 0; z-index: 40; background: rgba(0, 2, 18, 0.82); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255, 255, 255, 0.07); font-family: 'Inter', system-ui, sans-serif; }
+.vf-pub-in { max-width: 1180px; margin: 0 auto; min-height: 64px; padding: 0 20px; display: flex; align-items: center; gap: 20px; }
+.vf-pub-brand, .vf-foot-brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 17px; text-decoration: none; white-space: nowrap; }
+.vf-pub-brand img { width: 34px; height: 34px; border-radius: 10px; }
+.vf-pub-links { display: flex; gap: 4px; margin-right: auto; }
+.vf-pub-links a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 10px; color: rgba(255, 255, 255, 0.7); font-size: 14.5px; font-weight: 500; text-decoration: none; transition: color 0.15s, background 0.15s; }
+.vf-pub-links a:hover, .vf-pub-links a.active { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.vf-pub-actions { display: flex; gap: 8px; }
+.vf-pub-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.88); font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: filter 0.18s, border-color 0.18s; }
+.vf-pub-btn:hover { border-color: rgba(255, 255, 255, 0.32); }
+.vf-pub-btn--pri { border-color: transparent; color: #fff; background: linear-gradient(135deg, #478be0, #8b5cf6); box-shadow: 0 8px 26px rgba(99, 102, 241, 0.4); }
+.vf-pub-btn--pri:hover { filter: brightness(1.12); }
+.vf-pub-head a:focus-visible, .vf-foot a:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; border-radius: 8px; }
+
+.vf-foot { border-top: 1px solid rgba(255, 255, 255, 0.07); background: #000212; color: rgba(255, 255, 255, 0.55); font-family: 'Inter', system-ui, sans-serif; font-size: 13.5px; }
+.vf-foot-in { max-width: 1180px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; gap: 12px 24px; flex-wrap: wrap; }
+.vf-foot-brand { font-size: 15px; }
+.vf-foot-brand img { width: 26px; height: 26px; border-radius: 8px; }
+.vf-foot-links { display: flex; gap: 4px; margin-right: auto; }
+.vf-foot-links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 8px; color: rgba(255, 255, 255, 0.7); text-decoration: none; transition: color 0.15s; }
+.vf-foot-links a:hover { color: #fff; }
+
+@media (max-width: 560px) {
+  .vf-pub-in { padding: 0 14px; gap: 10px; }
+  .vf-pub-brand { font-size: 0; gap: 0; }
+  .vf-pub-links a { padding: 0 8px; font-size: 14px; }
+  .vf-pub-btn { padding: 0 12px; font-size: 13.5px; }
+  .vf-foot-in { padding: 16px; }
+  .vf-foot-copy { flex-basis: 100%; }
+}
+@media (max-width: 350px) { .vf-pub-actions .vf-pub-btn:not(.vf-pub-btn--pri) { display: none; } }

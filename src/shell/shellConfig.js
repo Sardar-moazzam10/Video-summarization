@@ -4,7 +4,7 @@
 const item = (to, label, icon, match = [to]) => ({ to, label, icon, match });
 
 const SEARCH = item('/search-by-title', 'Search', 'search', [
-  '/search-by-title', '/merge-preview', '/summarized-player', '/merged-player', '/video-player',
+  '/search-by-title', '/merged-player', '/video-player',
 ]);
 const KEYWORDS = item('/search-by-keywords', 'Keyword search', 'tag', ['/search-by-keywords', '/search/']);
 const DISCOVER = item('/suggested-podcasts', 'Discover', 'compass');
@@ -53,10 +53,15 @@ export const getTabs = (role) => TABS[roleKey(role)];
 // the public top bar.
 const PLATFORM_PREFIXES = [
   '/search-by-title', '/search-by-keywords', '/search/', '/transcript-viewer', '/suggested-podcasts',
-  '/summarized-player', '/merge-preview', '/video-player', '/merged-player', '/test-transcript', '/reels',
+  '/video-player', '/merged-player', '/reels',
   '/account-info', '/security', '/history',
   '/admin-account-info', '/admin-security', '/admin-history', '/admin-stats', '/admin-users',
 ];
+
+// About and Contact are public pages, but a signed-in user reads them inside the shell
+// like every other page, not under the old public top bar.
+const INFO_PATHS = ['/about', '/contact'];
+export const isInfoPath = (pathname) => INFO_PATHS.includes(pathname);
 
 export const isPlatformPath = (pathname) =>
   PLATFORM_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));

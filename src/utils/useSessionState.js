@@ -4,6 +4,18 @@ import { useEffect, useState } from 'react';
 export const SESSION_STATE_PREFIX = 'vf:';
 
 /**
+ * Forget stored values once the work they belong to is finished (a summary was started,
+ * the search box was cleared), so the page opens fresh next time instead of on stale results.
+ */
+export function clearSessionState(...names) {
+  try {
+    names.forEach((name) => sessionStorage.removeItem(SESSION_STATE_PREFIX + name));
+  } catch {
+    // Storage blocked: nothing was kept in the first place.
+  }
+}
+
+/**
  * useState that survives leaving the page and reloading, for this browser tab.
  * Used for work the user would otherwise have to redo (results, selections, a rendered reel).
  */

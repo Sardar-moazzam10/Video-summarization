@@ -117,6 +117,7 @@ test('merge posts the selected ids with the chosen duration and opens the player
     target_duration_minutes: 7,
     generate_audio: false,
     generate_video: true,
+    origin: 'discover',
   });
 });
 

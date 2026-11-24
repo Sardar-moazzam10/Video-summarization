@@ -68,4 +68,6 @@ class HistoryItem(BaseModel):
     # merge type: source video ids so the Library can show thumbnails. Capped at the
     # product's 5-source limit; these are YouTube ids, never URLs.
     videoIds: Optional[List[str]] = Field(default=None, max_length=5)
+    # The page this came from (search, keyword, discover, reels), so the Library can group by it.
+    origin: Optional[Literal["search", "keyword", "discover", "reels"]] = None
     timestamp: datetime = Field(default_factory=datetime.utcnow)

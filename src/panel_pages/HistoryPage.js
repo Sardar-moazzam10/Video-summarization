@@ -3,12 +3,17 @@ import { Link } from 'react-router-dom';
 import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import ShellIcon from '../shell/ShellIcon.jsx';
+import ReelPreviewModal from '../components/reel/ReelPreviewModal.jsx';
 import {
-  FILTERS, TYPES, countByFilter, groupByDate, matchesQuery, targetFor, timeAgo, toCard,
+  FILTERS, ORIGINS, ORIGIN_FILTERS, TYPES, countByFilter, countByOrigin, groupByDate, groupVersions,
+  matchesQuery, parseTimestamp, reelToItem, targetFor, timeAgo, toCard,
 } from './libraryModel.js';
 import './library.css';
 
-const TYPE_ICON = { merge: 'film', search: 'search', watch: 'play', 'transcript-view': 'doc' };
+const TYPE_ICON = { merge: 'film', reel: 'reel', search: 'search', watch: 'play', 'transcript-view': 'doc' };
+const ORIGIN_LABEL = { any: 'Anywhere', ...ORIGINS };
+// Reel preview links are signed for 15 minutes; reload before reusing an older list.
+const TOKEN_FRESH_MS = 10 * 60 * 1000;
 const FILTER_LABEL = { all: 'All', ...Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v.filter])) };
 
 function Thumb({ card }) {
@@ -27,8 +32,9 @@ function Thumb({ card }) {
   );
 }
 
-function LibraryCard({ card, onDelete }) {
+function LibraryCard({ card, onDelete, onOpenReel, expanded, onToggleVersions }) {
   const target = targetFor(card.raw);
+  const versions = card.versions?.length || 0;
   const body = (
     <>
       <div className="vf-lib-media">
@@ -43,9 +49,16 @@ function LibraryCard({ card, onDelete }) {
   );
   return (
     <li className="vf-lib-card">
-      {target
-        ? <Link className="vf-lib-open" to={target.to} state={target.state} aria-label={`Open ${card.title}`}>{body}</Link>
-        : <div className="vf-lib-open vf-lib-open--static">{body}</div>}
+      {card.type === 'reel'
+        ? <button type="button" className="vf-lib-open vf-lib-open--btn" onClick={() => onOpenReel(card)} aria-label={`Play ${card.title}`}>{body}</button>
+        : target
+          ? <Link className="vf-lib-open" to={target.to} state={target.state} aria-label={`Open ${card.title}`}>{body}</Link>
+          : <div className="vf-lib-open vf-lib-open--static">{body}</div>}
+      {versions > 0 && (
+        <button type="button" className="vf-lib-versions" aria-expanded={expanded} onClick={() => onToggleVersions(card)}>
+          {expanded ? 'Hide older versions' : `${versions + 1} versions`}
+        </button>
+      )}
       <button type="button" className="vf-lib-del" onClick={() => onDelete(card)} aria-label={`Remove ${card.title} from library`}>
         <ShellIcon name="trash" size={16} />
       </button>
@@ -64,8 +77,13 @@ const SkeletonGrid = () => (
 export default function HistoryPage() {
   const { showToast } = useToast();
   const [rows, setRows] = useState([]);
+  const [reels, setReels] = useState([]);
+  const [reelsLoadedAt, setReelsLoadedAt] = useState(0);
+  const [preview, setPreview] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const [filter, setFilter] = useState('all');
+  const [origin, setOrigin] = useState('any');
+  const [openVersions, setOpenVersions] = useState(() => new Set());
   const [query, setQuery] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
   const username = useMemo(() => {
@@ -85,15 +103,74 @@ export default function HistoryPage() {
 
   useEffect(() => load(), [load]);
 
-  const cards = useMemo(() => rows.map(toCard), [rows]);
-  const counts = useMemo(() => countByFilter(cards), [cards]);
-  const visible = useMemo(
-    () => cards.filter((c) => (filter === 'all' || c.type === filter) && matchesQuery(c, query)),
-    [cards, filter, query]
+  // Reels live in their own store. The library still opens if they cannot be loaded.
+  const loadReels = useCallback(async (signal) => {
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/reel/mine`, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const list = (await res.json()).reels || [];
+      setReels(list);
+      setReelsLoadedAt(Date.now());
+      return list;
+    } catch (err) {
+      if (!signal?.aborted) console.error('Could not load reels for the library:', err);
+      return [];
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadReels(controller.signal);
+    return () => controller.abort();
+  }, [loadReels]);
+
+  const cards = useMemo(
+    () => [...rows.map(toCard), ...reels.map((r) => toCard(reelToItem(r)))]
+      .sort((a, b) => parseTimestamp(b.timestamp) - parseTimestamp(a.timestamp)),
+    [rows, reels]
   );
+  const counts = useMemo(() => countByFilter(cards), [cards]);
+  const originCounts = useMemo(() => countByOrigin(cards), [cards]);
+  const visible = useMemo(() => {
+    const shown = cards.filter((c) => (filter === 'all' || c.type === filter)
+      && (origin === 'any' || c.origin === origin) && matchesQuery(c, query));
+    // Repeat summaries of the same videos fold into one card; its older versions unfold on request.
+    return groupVersions(shown).flatMap((c) => (c.versions?.length && openVersions.has(c.key) ? [c, ...c.versions] : [c]));
+  }, [cards, filter, origin, query, openVersions]);
   const groups = useMemo(() => groupByDate(visible), [visible]);
+  const total = rows.length + reels.length;
+
+  const toggleVersions = (card) => setOpenVersions((prev) => {
+    const next = new Set(prev);
+    if (next.has(card.key)) next.delete(card.key); else next.add(card.key);
+    return next;
+  });
+
+  const openReel = async (card) => {
+    let reel = card.raw;
+    if (Date.now() - reelsLoadedAt > TOKEN_FRESH_MS) {
+      const fresh = await loadReels();
+      reel = fresh.find((r) => r.job_id === reel.job_id && r.reel_id === reel.reel_id);
+      if (!reel) return;
+    }
+    setPreview({ ...reel, candidate: { title: reel.title } });
+  };
+
+  const removeReel = async (card) => {
+    const before = reels;
+    setReels((prev) => prev.filter((r) => !(r.job_id === card.raw.job_id && r.reel_id === card.raw.reel_id)));
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/reel/${card.raw.job_id}/${card.raw.reel_id}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error('Could not delete the reel:', err);
+      setReels(before);
+      showToast('Could not delete that reel. Please try again.', 'error');
+    }
+  };
 
   const remove = async (card) => {
+    if (card.type === 'reel') { await removeReel(card); return; }
     const before = rows;
     setRows((prev) => prev.filter((r) => r !== card.raw));
     try {
@@ -151,6 +228,16 @@ export default function HistoryPage() {
             </button>
           ))}
         </div>
+        {total > 0 && (
+          <div className="vf-lib-chips vf-lib-origins" role="group" aria-label="Filter by where it was made">
+            <span className="vf-lib-from">Made in</span>
+            {ORIGIN_FILTERS.map((o) => (
+              <button key={o} type="button" className={`vf-lib-chip vf-lib-chip--sm${origin === o ? ' is-on' : ''}`} aria-pressed={origin === o} onClick={() => setOrigin(o)}>
+                {ORIGIN_LABEL[o]}<span>{originCounts[o]}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {rows.length > 0 && (confirmClear ? (
           <div className="vf-lib-confirm" role="alertdialog" aria-label="Clear library">
             <span>Remove everything?</span>
@@ -172,7 +259,7 @@ export default function HistoryPage() {
         </div>
       )}
 
-      {status === 'ready' && rows.length === 0 && (
+      {status === 'ready' && total === 0 && (
         <div className="vf-lib-state">
           <div className="vf-lib-state-ic"><ShellIcon name="film" size={30} /></div>
           <h2>Your library is empty</h2>
@@ -181,11 +268,11 @@ export default function HistoryPage() {
         </div>
       )}
 
-      {status === 'ready' && rows.length > 0 && visible.length === 0 && (
+      {status === 'ready' && total > 0 && visible.length === 0 && (
         <div className="vf-lib-state">
           <h2>Nothing matches</h2>
           <p>Try a different word, or switch the filter back to All.</p>
-          <button type="button" className="vf-lib-ghost" onClick={() => { setQuery(''); setFilter('all'); }}>Reset filters</button>
+          <button type="button" className="vf-lib-ghost" onClick={() => { setQuery(''); setFilter('all'); setOrigin('any'); }}>Reset filters</button>
         </div>
       )}
 
@@ -193,10 +280,21 @@ export default function HistoryPage() {
         <section key={group.label} className="vf-lib-group" aria-label={group.label}>
           <h2 className="vf-lib-gh">{group.label}<span>{group.cards.length}</span></h2>
           <ul className="vf-lib-grid">
-            {group.cards.map((card) => <LibraryCard key={card.key} card={card} onDelete={remove} />)}
+            {group.cards.map((card) => (
+              <LibraryCard
+                key={card.key}
+                card={card}
+                onDelete={remove}
+                onOpenReel={openReel}
+                expanded={openVersions.has(card.key)}
+                onToggleVersions={toggleVersions}
+              />
+            ))}
           </ul>
         </section>
       ))}
+
+      <ReelPreviewModal isOpen={Boolean(preview)} onClose={() => setPreview(null)} reelData={preview} API_BASE_URL={API_BASE_URL} />
     </div>
   );
 }

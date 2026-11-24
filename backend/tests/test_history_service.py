@@ -142,3 +142,37 @@ async def test_recording_the_start_twice_keeps_one_entry_and_the_real_title(serv
     await service.record_started_summary("sam", "job-9", ["a"])
     rows = await service.get_history("sam")
     assert [r["title"] for r in rows] == ["The real title"]
+
+
+@pytest.mark.asyncio
+async def test_a_summary_remembers_the_page_it_was_started_from(service):
+    await service.record_started_summary("sam", "job-k", ["a"], "neural network", "keyword")
+    await service.save_history(item(jobId="job-k", title="The real title"))  # the result page sends no origin
+    rows = await service.get_history("sam")
+    assert [(r["title"], r["origin"]) for r in rows] == [("The real title", "keyword")]
+
+
+@pytest.mark.asyncio
+async def test_the_same_words_searched_two_ways_are_two_entries(service):
+    for origin in ("search", "keyword", "keyword"):
+        await service.save_history({"username": "sam", "type": "search", "query": "deep work",
+                                    "origin": origin, "timestamp": NOW})
+    rows = await service.get_history("sam")
+    assert sorted(r["origin"] for r in rows) == ["keyword", "search"]
+
+
+@pytest.mark.asyncio
+async def test_a_pasted_video_gets_its_title_from_an_earlier_job(service):
+    await service._db["jobs"].insert_one({
+        "job_id": "j", "rights_snapshot": {"sources": [{"source_id": "abc", "title": "A talk"}]},
+    })
+    await service.save_history({"username": "sam", "type": "transcript-view", "videoId": "abc", "timestamp": NOW})
+    await service.save_history({"username": "sam", "type": "transcript-view", "videoId": "never-seen", "timestamp": NOW})
+    titles = {r["videoId"]: r.get("title") for r in await service.get_history("sam")}
+    assert titles == {"abc": "A talk", "never-seen": None}
+
+
+def test_origin_is_limited_to_the_known_pages():
+    assert HistoryItem(username="sam", type="merge", origin="discover").origin == "discover"
+    with pytest.raises(ValidationError):
+        HistoryItem(username="sam", type="merge", origin="somewhere-else")

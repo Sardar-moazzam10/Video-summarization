@@ -1,6 +1,6 @@
 import useDialogA11y from './utils/useDialogA11y.js';
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import SearchBar from './SearchBar.js';
 import VideoList from './VideoList.js';
@@ -31,6 +31,7 @@ export const buildMergeRequest = (videoIds, durationMinutes, query, allowPartial
   generate_video: true,
   summary_scope: 'overall',
   source_scope: videoIds.length === 1 ? 'single' : 'multi',
+  origin: 'search',
   discovery_query: (query || '').trim() || undefined,
   ...(allowPartial ? { allow_partial_sources: true } : {}),
 });
@@ -68,6 +69,7 @@ const SearchPage = () => {
   const [pendingDuration, setPendingDuration] = useState(null);
   const [isPreflighting, setIsPreflighting] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
 
   const username = JSON.parse(localStorage.getItem('user'))?.username;
@@ -113,7 +115,12 @@ const SearchPage = () => {
         fetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ username, type: 'search', query, timestamp: new Date().toISOString() }),
+          body: JSON.stringify({
+            username, type: 'search', origin: 'search', query,
+            // The top result gives the search its card image in the Library.
+            videoIds: fetchedVideos[0]?.id?.videoId ? [fetchedVideos[0].id.videoId] : undefined,
+            timestamp: new Date().toISOString(),
+          }),
         }).catch(() => {});
       }
     } catch (e) {
@@ -125,6 +132,22 @@ const SearchPage = () => {
       setIsSearching(false);
     }
   }, [username, token]);
+
+  // Opened from a Library search card: run that search.
+  const requestedQuery = location.state?.query;
+  useEffect(() => {
+    if (requestedQuery) handleSearch(requestedQuery, licenseFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedQuery]);
+
+  const clearSearch = () => {
+    setVideos([]);
+    setSearchQuery('');
+    setSelectedForMerge([]);
+    setNoResults(false);
+    setErrorMsg('');
+    ['searchedVideos', 'normalSearchQuery', 'selectedForMerge'].forEach((key) => sessionStorage.removeItem(key));
+  };
 
   const handleToggleSelectForMerge = (videoId) => {
     const { selection, blocked } = toggleSource(selectedForMerge, videoId);
@@ -159,7 +182,8 @@ const SearchPage = () => {
       }
       const data = await res.json();
       if (data.job_id) {
-        sessionStorage.removeItem('selectedForMerge');
+        // The search has done its job; the page opens fresh next time.
+        clearSearch();
         navigate(`/merged-player/${data.job_id}`);
       } else {
         setErrorMsg(
@@ -248,7 +272,7 @@ const SearchPage = () => {
           Find YouTube videos, select up to 5 sources, and get one AI-powered summary.
         </p>
 
-        <SearchBar initialQuery={searchQuery} busy={isSearching} onSearch={(q) => handleSearch(q, licenseFilter)} />
+        <SearchBar initialQuery={searchQuery} busy={isSearching} onSearch={(q) => handleSearch(q, licenseFilter)} onClear={clearSearch} />
 
         <div className="vf-sr-lic">
           <span id="vf-sr-lic-label">Filter by reusable license</span>
@@ -403,6 +427,8 @@ const SearchPage = () => {
           <RecentWork
             title="Your recent summaries"
             types={RECENT_TYPES}
+            origin="search"
+            includeUnlabelled
             onPickSearch={(q) => handleSearch(q, licenseFilter)}
             fallback={
           <ol className="vf-sr-steps" aria-label="How it works">

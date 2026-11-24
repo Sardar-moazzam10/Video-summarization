@@ -5,7 +5,9 @@
 /* Once there are results the hero steps back so the videos start near the top. */
 .vf-sr--results .vf-kw-pill, .vf-sr--results .vf-kw-sub { display: none; }
 .vf-sr--results .vf-kw-hero h1 { margin: 0 0 14px; font-size: clamp(20px, 2.4vw, 26px); letter-spacing: -0.02em; text-align: left; }
-.vf-sr--results .vf-kw-hero { margin-bottom: 18px; }
+/* Same width as the results grid, so the search box, the count line and the cards share one left edge. */
+.vf-sr--results .vf-kw-hero { max-width: 72rem; margin-bottom: 18px; }
+.vf-sr--results .vf-kw-hero h1 { text-align: left; }
 
 .vf-sr-lic { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; color: rgba(255, 255, 255, 0.6); text-align: left; }
 .vf-sr-chips { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -28,7 +30,7 @@
 @keyframes vf-sr-sh { to { background-position: -220% 0; } }
 
 /* The page already has side padding; cards line up with the count line and never push past the screen. */
-.vf-sr .vl-container { padding: 0; }
+.vf-sr .vl-container { padding: 0; max-width: 72rem; }
 .vf-sr .vl-grid > * { min-width: 0; }
 @media (max-width: 640px) { .vf-sr .vl-grid { grid-template-columns: minmax(0, 1fr); } }
 

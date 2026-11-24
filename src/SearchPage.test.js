@@ -8,6 +8,7 @@ test('title discovery is explicitly an overall multi-source request', () => {
     generate_video: true,
     summary_scope: 'overall',
     source_scope: 'multi',
+    origin: 'search',
     discovery_query: 'Supervised Machine Learning',
   });
 });

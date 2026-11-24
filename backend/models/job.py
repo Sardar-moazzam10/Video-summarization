@@ -140,6 +140,9 @@ class ConceptInfo(BaseModel):
 MAX_SOURCE_VIDEOS = 5
 
 
+Origin = Literal["search", "keyword", "discover", "reels"]
+
+
 class MergeJobCreate(BaseModel):
     """Request to create a new merge job"""
     video_ids: List[str] = Field(..., min_length=1, max_length=MAX_SOURCE_VIDEOS)
@@ -158,6 +161,8 @@ class MergeJobCreate(BaseModel):
     # callers, whose legacy query fields are resolved at job creation time.
     summary_scope: Optional[Literal["overall", "keyword"]] = None
     source_scope: Optional[Literal["single", "multi"]] = None
+    # The page the summary was started from; only used to organise the Library.
+    origin: Optional[Origin] = None
     discovery_query: Optional[str] = None
     summary_query: Optional[str] = None
     query: Optional[str] = None
@@ -185,6 +190,8 @@ class MergeJob(BaseModel):
     style: str = "educational"
     summary_scope: Optional[Literal["overall", "keyword"]] = None
     source_scope: Optional[Literal["single", "multi"]] = None
+    # The page the summary was started from; only used to organise the Library.
+    origin: Optional[Origin] = None
     discovery_query: Optional[str] = None
     summary_query: Optional[str] = None
     query: Optional[str] = None

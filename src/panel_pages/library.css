@@ -107,6 +107,20 @@
   .vf-lib-card, .vf-lib-thumbs img, .vf-lib-card--skel .vf-lib-media { transition: none; animation: none; }
 }
 
+/* Origin filter, reel cards and grouped versions */
+.vf-lib-origins { flex-basis: 100%; align-items: center; }
+.vf-lib-from { flex: none; font-size: 12.5px; color: rgba(255, 255, 255, 0.5); margin-right: 2px; }
+.vf-lib-chip--sm { min-height: 32px; padding: 0 12px; font-size: 12.5px; }
+.vf-lib-open--btn { width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.vf-lib-ph--reel { background: linear-gradient(135deg, #6d28d9, #be185d); }
+.vf-lib-tag--reel { color: #f0abfc; }
+.vf-lib-versions {
+  position: absolute; left: 10px; top: 42px; z-index: 3; min-height: 30px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid rgba(88, 173, 255, 0.5); background: rgba(10, 15, 28, 0.9); color: #8ecaff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.vf-lib-versions:hover { color: #fff; border-color: #58adff; }
+.vf-lib-versions:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; }
+
 /* Reels page */
 .vf-reel-steps { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; color: rgba(255, 255, 255, 0.74); font-size: 13.5px; }
 .vf-reel-steps li { display: inline-flex; align-items: center; gap: 8px; }

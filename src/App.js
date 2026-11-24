@@ -1,18 +1,14 @@
 import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import './App.css';
-import Navbar from './Navbar.js';
+import PublicHeader from './components/site/PublicHeader.jsx';
+import SiteFooter from './components/site/SiteFooter.jsx';
 import LandingPage from './landing/LandingPage.jsx';
 import LoginPage from './pages/LoginPage.js';
 import SignupPage from './pages/SignupPage.js';
 
-// USER Panel Pages
-
-// ADMIN Panel Pages
-
-import Footer from './Footer.js';
 import AppShell from './shell/AppShell.jsx';
-import { isPlatformPath, readStoredUser } from './shell/shellConfig.js';
+import { isInfoPath, isPlatformPath, readStoredUser } from './shell/shellConfig.js';
 import ProtectedRoute from './ProtectedRoute.js';
 import AssistantWidget from './AssistantWidget.js';
 import { MotionConfig } from 'framer-motion';
@@ -21,11 +17,8 @@ import { ToastProvider } from './context/ToastContext.jsx';
 // Routes outside the landing/auth path load on demand to keep the first bundle small.
 const SearchPage = lazy(() => import('./SearchPage.js'));
 const SearchByKeywordsPage = lazy(() => import('./SearchByKeywordsPage.js'));
-const TestTranscriptPage = lazy(() => import('./TestTranscriptPage.js'));
 const TranscriptViewer = lazy(() => import('./TranscriptViewer.js'));
 const SuggestedPodcastsPage = lazy(() => import('./SuggestedPodcastsPage.js'));
-const SummarizedPlayer = lazy(() => import('./SummarizedPlayer.js'));
-const MergePreviewPage = lazy(() => import('./MergePreviewPage.js'));
 const ReelsPage = lazy(() => import('./ReelsPage.jsx'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage.js'));
 const VerifyCodePage = lazy(() => import('./pages/VerifyCodePage.js'));
@@ -44,40 +37,6 @@ const ContactPage = lazy(() => import('./ContactPage.js'));
 const AboutPage = lazy(() => import('./AboutPage.js'));
 
 
-// Automatically redirect based on login status
-const RedirectWrapper = () => {
-  const location = useLocation();
-  const isLoggedIn = localStorage.getItem("user");
-
-  useEffect(() => {
-    // Temporarily disabled redirect for testing frontend
-    // if (!isLoggedIn && location.pathname === "/") {
-    //   window.location.replace("/login");
-    // }
-  }, [isLoggedIn, location.pathname]);
-
-  return null;
-};
-
-// On phones the account/admin sidebar becomes a sideways-scrolling tab strip; keep the current tab visible.
-const ActiveTabIntoView = () => {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    const centre = () => {
-      const tab = document.querySelector('[class*="sidebar-link-active"]');
-      const strip = tab?.parentElement;
-      if (tab && strip && strip.scrollWidth > strip.clientWidth) {
-        const left = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
-        strip.scrollLeft = left - (strip.clientWidth - tab.offsetWidth) / 2;
-      }
-    };
-    // The page chunk may still be loading, so retry briefly.
-    const timers = [50, 300, 800].map((ms) => setTimeout(centre, ms));
-    return () => timers.forEach(clearTimeout);
-  }, [pathname]);
-  return null;
-};
-
 // Redirect user/admin to their correct dashboard
 const RoleRedirect = () => {
   const navigate = useNavigate();
@@ -92,21 +51,22 @@ const RoleRedirect = () => {
   return null;
 };
 
-// The landing page ships its own top bar and footer.
-const HideOnLanding = ({ children }) => (useLocation().pathname === '/' ? null : children);
-
-// Signed-in app pages get the sidebar shell; landing, auth, About and Contact keep
-// the public top bar and footer. ProtectedRoute still owns the real access check.
+// Signed-in app pages get the sidebar shell, About and Contact included. The landing
+// page, auth pages and signed-out visitors keep the public top bar and footer. ProtectedRoute still owns the real access check.
 const AppFrame = ({ children }) => {
   const { pathname } = useLocation();
   const content = <main id="main-content" tabIndex={-1}>{children}</main>;
-  if (isPlatformPath(pathname) && readStoredUser()) return <AppShell>{content}</AppShell>;
+  if ((isPlatformPath(pathname) || isInfoPath(pathname)) && readStoredUser()) {
+    return <AppShell>{content}<SiteFooter /></AppShell>;
+  }
+  // The landing page ships its own top bar and footer.
+  if (pathname === '/') return content;
   return (
-    <>
-      <HideOnLanding><Navbar /></HideOnLanding>
+    <div className="vf-pub">
+      <PublicHeader />
       {content}
-      <HideOnLanding><Footer /></HideOnLanding>
-    </>
+      <SiteFooter />
+    </div>
   );
 };
 
@@ -137,8 +97,6 @@ const App = () => {
     <MotionConfig reducedMotion="user">
     <Router>
       <div className="ambient-glow" ref={glowRef} aria-hidden="true" />
-      <RedirectWrapper />
-      <ActiveTabIntoView />
       <a className="skip-link" href="#main-content">Skip to content</a>
       <AppFrame>
       <Suspense fallback={<div className="route-fallback" role="status" aria-live="polite">Loading…</div>}>
@@ -156,13 +114,10 @@ const App = () => {
         <Route path="/transcript-viewer" element={<ProtectedRoute allowedRoles={['user', 'admin']}><TranscriptViewer /></ProtectedRoute>} />
         <Route path="/transcript-viewer/:videoId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><TranscriptViewer /></ProtectedRoute>} />
         <Route path="/suggested-podcasts" element={<ProtectedRoute allowedRoles={['user', 'admin']}><SuggestedPodcastsPage /></ProtectedRoute>} />
-        <Route path="/summarized-player" element={<ProtectedRoute allowedRoles={['user', 'admin']}><SummarizedPlayer /></ProtectedRoute>} />
-        <Route path="/merge-preview" element={<ProtectedRoute allowedRoles={['user', 'admin']}><MergePreviewPage /></ProtectedRoute>} />
         <Route path="/reels" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelsPage /></ProtectedRoute>} />
         <Route path="/video-player" element={<ProtectedRoute allowedRoles={['user', 'admin']}><VideoPlayerPage /></ProtectedRoute>} />
         <Route path="/video-player/:videoId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><VideoPlayerPage /></ProtectedRoute>} />
         <Route path="/merged-player/:mergeId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><MergedPodcastPlayer /></ProtectedRoute>} />
-        <Route path="/test-transcript" element={<ProtectedRoute allowedRoles={['user', 'admin']}><TestTranscriptPage /></ProtectedRoute>} />
 
 
 

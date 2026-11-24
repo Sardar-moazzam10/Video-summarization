@@ -162,14 +162,12 @@
 /* No top bar to clear in the shell, so sticky panels on the result page pin to the top. */
 .vfs-main .rv { --rv-sticky-top: 0px; }
 
-/* Account / admin pages carried their own sidebar; the shell menu already has those links. */
-.vfs-main .panel-sidebar, .vfs-main .user-sidebar, .vfs-main .admin-sidebar { display: none; }
-.vfs-main .panel-layout, .vfs-main .user-panel-wrapper, .vfs-main .admin-layout { display: block; padding-top: 0; }
-.vfs-main .panel-main, .vfs-main .user-panel, .vfs-main .admin-main {
-  padding-top: var(--page-top); margin-left: auto; margin-right: auto; width: 100%;
-}
+/* Admin pages still carry their own sidebar; the shell menu already has those links. */
+.vfs-main .admin-sidebar { display: none; }
+.vfs-main .admin-layout { display: block; padding-top: 0; }
+.vfs-main .admin-main { padding-top: var(--page-top); margin-left: auto; margin-right: auto; width: 100%; }
 @media (max-width: 768px) {
-  .vfs-main .panel-main, .vfs-main .user-panel, .vfs-main .admin-main { padding-left: 16px; padding-right: 16px; }
+  .vfs-main .admin-main { padding-left: 16px; padding-right: 16px; }
 }
 
 /* Fixed bars that pages draw at the bottom of the screen must clear the tab bar (phone)
@@ -205,3 +203,11 @@
 @keyframes vfs-job-rot { to { transform: rotate(360deg); } }
 @media (max-width: 760px) { .vfs-job { margin-right: 12px; } }
 @media (prefers-reduced-motion: reduce) { .vfs-job-spin { animation: none; } }
+
+/* Log out sits on the account card, away from the page links. */
+.vfs-ucard .vfs-meta { flex: 1; min-width: 0; }
+.vfs-logout { flex: none; width: 36px; height: 36px; margin-right: 2px; border-radius: 10px; display: grid; place-items: center; border: 0; background: none; color: rgba(255, 255, 255, 0.55); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.vfs-logout:hover { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+.vfs-logout:focus-visible { outline: 2px solid #58adff; outline-offset: 2px; }
+/* The collapsed rail only has room for the avatar; expand it (or the menu on a phone) to log out. */
+.vfs--rail:not(.vfs--expanded) .vfs-logout { display: none; }

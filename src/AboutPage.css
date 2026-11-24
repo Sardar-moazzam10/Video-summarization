@@ -37,7 +37,7 @@
   z-index: 1;
   max-width: 800px;
   margin: 0 auto;
-  padding: 100px 20px 60px;
+  padding: var(--page-top, 100px) 20px 60px;
 }
 
 /* Header */
@@ -159,7 +159,7 @@
 
 @media (max-width: 600px) {
   .about-container {
-    padding: 90px 16px 40px;
+    padding: var(--page-top, 90px) 16px 40px;
   }
 
   .about-title {

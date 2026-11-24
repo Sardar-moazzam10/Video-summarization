@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './keyword-search.css';
 
-const SearchBar = ({ onSearch, placeholder = 'Search YouTube videos…', initialQuery = '', busy = false }) => {
+const SearchBar = ({ onSearch, onClear, placeholder = 'Search YouTube videos…', initialQuery = '', busy = false }) => {
   const [query, setQuery] = useState(initialQuery);
   const inputRef = useRef(null);
 
@@ -15,11 +15,12 @@ const SearchBar = ({ onSearch, placeholder = 'Search YouTube videos…', initial
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') handleSearch();
-    if (e.key === 'Escape') { setQuery(''); inputRef.current?.blur(); }
+    if (e.key === 'Escape') { setQuery(''); onClear?.(); inputRef.current?.blur(); }
   };
 
   const handleClear = () => {
     setQuery('');
+    onClear?.();
     inputRef.current?.focus();
   };
 

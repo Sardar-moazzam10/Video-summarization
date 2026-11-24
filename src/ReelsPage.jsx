@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { fetchVideos } from './youtubeApi.js';
 import { extractErrorMessage } from './utils/apiError.js';
-import useSessionState from './utils/useSessionState.js';
+import useSessionState, { clearSessionState } from './utils/useSessionState.js';
 import SearchBar from './SearchBar.js';
 import ShellIcon from './shell/ShellIcon.jsx';
 import ReelPreviewModal from './components/reel/ReelPreviewModal.jsx';
@@ -40,6 +40,13 @@ export default function ReelsPage() {
   const [searchError, setSearchError] = useState('');
   const [starting, setStarting] = useState('');
 
+  const clearSearch = () => {
+    setQuery('');
+    setResults(null);
+    setSearchError('');
+    clearSessionState('reels:query', 'reels:results');
+  };
+
   const runSearch = async (text) => {
     setQuery(text);
     setSearching(true);
@@ -71,11 +78,14 @@ export default function ReelsPage() {
           generate_video: true,
           summary_scope: 'overall',
           source_scope: 'single',
+          origin: 'reels',
           discovery_query: query.trim() || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.job_id) {
+        // The search has done its job; the page opens fresh next time.
+        clearSearch();
         navigate(`/merged-player/${data.job_id}?tab=reels`);
         return;
       }
@@ -159,7 +169,7 @@ export default function ReelsPage() {
       <section className="vf-rp-make" aria-labelledby="vf-rp-make-h">
         <h2 id="vf-rp-make-h" className="vf-rp-h">Get reels from a video</h2>
         <p className="vf-rp-sub">Search a video. We find its strongest moments and open them in the reel studio.</p>
-        <SearchBar initialQuery={query} busy={searching} placeholder="Search a YouTube video…" onSearch={runSearch} />
+        <SearchBar initialQuery={query} busy={searching} placeholder="Search a YouTube video…" onSearch={runSearch} onClear={clearSearch} />
 
         {searchError && <p className="vf-rp-error" role="alert">{searchError}</p>}
 

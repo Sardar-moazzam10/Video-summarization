@@ -71,7 +71,7 @@ describe('filters and counts', () => {
   ];
 
   test('counts per type', () => {
-    expect(countByFilter(cards)).toEqual({ all: 3, merge: 1, search: 1, watch: 1, 'transcript-view': 0 });
+    expect(countByFilter(cards)).toEqual({ all: 3, merge: 1, reel: 0, search: 1, watch: 1, 'transcript-view': 0 });
   });
 
   test('search is case-insensitive over title and meta', () => {
@@ -95,5 +95,46 @@ describe('timeAgo', () => {
     expect(timeAgo('2026-11-24T12:00:00', now)).toBe('10m ago');
     expect(timeAgo('2026-11-24T11:59:50', now)).toBe('10m ago');
     expect(timeAgo('2026-11-24T12:09:40', now)).toBe('Just now');
+  });
+});
+
+describe('origins, reels and versions', () => {
+  const { countByOrigin, groupVersions, reelToItem } = require('./libraryModel.js');
+
+  test('a summary card names the page it was made in', () => {
+    const card = toCard({ type: 'merge', jobId: 'j', title: 'A talk', videoIds: ['abcdefghijk'], origin: 'keyword', query: 'svm', timestamp: 't' });
+    expect(card.origin).toBe('keyword');
+    expect(card.meta).toBe('1 video · Keyword search · “svm”');
+    expect(toCard({ type: 'merge', jobId: 'j', origin: 'made-up', timestamp: 't' }).origin).toBeNull();
+  });
+
+  test('a search card shows its top result and reopens on the page it came from', () => {
+    const title = { type: 'search', query: 'deep work', origin: 'search', videoIds: ['abcdefghijk'], timestamp: 't' };
+    expect(toCard(title).thumbs).toEqual(['https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg']);
+    expect(toCard(title).meta).toBe('Title search');
+    expect(targetFor(title)).toEqual({ to: '/search-by-title', state: { query: 'deep work' } });
+    expect(targetFor({ ...title, origin: 'keyword' }).to).toBe('/search/deep%20work');
+    expect(targetFor({ type: 'search', query: 'old' }).to).toBe('/search/old');
+  });
+
+  test('a rendered reel becomes a library card', () => {
+    const card = toCard(reelToItem({
+      job_id: 'j', reel_id: 'clip_0_original', title: 'Key Clip 1', source_title: 'A talk',
+      video_id: 'abcdefghijk', audio_mode: 'original', created_at: '2026-11-25T10:00:00',
+    }));
+    expect(card).toMatchObject({ type: 'reel', origin: 'reels', title: 'A talk', meta: 'Key Clip 1 · Original audio' });
+    expect(card.timestamp).toBe('2026-11-25T10:00:00');
+  });
+
+  test('repeat summaries of the same videos fold into the newest', () => {
+    const make = (jobId, videoIds) => toCard({ type: 'merge', jobId, videoIds, timestamp: jobId });
+    const grouped = groupVersions([make('new', ['a', 'b']), make('other', ['c']), make('old', ['b', 'a']), toCard({ type: 'search', query: 'q', timestamp: 't' })]);
+    expect(grouped.map((c) => c.raw.jobId || c.raw.query)).toEqual(['new', 'other', 'q']);
+    expect(grouped[0].versions.map((c) => c.raw.jobId)).toEqual(['old']);
+  });
+
+  test('counts per origin, leaving unlabelled items out of every origin', () => {
+    const cards = [{ origin: 'keyword' }, { origin: 'keyword' }, { origin: null }];
+    expect(countByOrigin(cards)).toEqual({ any: 3, search: 0, keyword: 2, discover: 0, reels: 0 });
   });
 });

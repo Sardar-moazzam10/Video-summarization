@@ -11,7 +11,7 @@ import RecentWork from './components/ui/RecentWork.jsx';
 import './SuggestedPage.css';
 import { API_BASE_URL } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
-import useSessionState from './utils/useSessionState.js';
+import useSessionState, { clearSessionState } from './utils/useSessionState.js';
 
 const suggestedTopics = [
   'Technology', 'Entertainment', 'Health', 'Business', 'Sports',
@@ -120,11 +120,16 @@ const SuggestedPodcastsPage = () => {
           target_duration_minutes: durationMinutes,
           generate_audio: false,
           generate_video: true,
+          origin: 'discover',
         }),
       });
       const data = await res.json();
       if (data.job_id) {
+        // The topic has done its job; the page opens fresh next time.
         setSelectedForMerge([]);
+        setVideos([]);
+        setSelectedTopic('');
+        clearSessionState('discover:topic', 'discover:videos', 'discover:selected');
         navigate(`/merged-player/${data.job_id}`);
       } else {
         setError(extractErrorMessage(data, 'Server error. Please retry.'));

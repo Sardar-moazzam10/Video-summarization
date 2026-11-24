@@ -119,6 +119,7 @@ const TranscriptViewer = () => {
               username: loggedInUser,
               type: 'transcript-view',
               videoId: id,
+              title: (results || []).find((v) => idOf(v) === id)?.snippet?.title || undefined,
               timestamp: new Date().toISOString(),
             }),
           });

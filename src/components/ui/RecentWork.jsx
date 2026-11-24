@@ -17,7 +17,7 @@ const storedUsername = () => {
  * videos, transcripts) and their recent searches, so the page opens on what they made
  * rather than on an empty form. `fallback` is shown to someone who has nothing yet.
  */
-export default function RecentWork({ title, types, limit = 6, onPickSearch, fallback = null }) {
+export default function RecentWork({ title, types, origin, includeUnlabelled = false, limit = 6, onPickSearch, fallback = null }) {
   const [rows, setRows] = useState(null); // null while loading
   const username = useMemo(storedUsername, []);
 
@@ -36,18 +36,24 @@ export default function RecentWork({ title, types, limit = 6, onPickSearch, fall
     return () => controller.abort();
   }, [username]);
 
+  // `origin` narrows the row to work started on this page. Items saved before origins were
+  // recorded carry none; a page may claim those with `includeUnlabelled`.
+  const fromHere = useMemo(
+    () => (r) => !origin || r.origin === origin || (includeUnlabelled && !r.origin),
+    [origin, includeUnlabelled]
+  );
   const cards = useMemo(
-    () => (rows || []).filter((r) => types.includes(r.type)).map(toCard).filter((c) => targetFor(c.raw)).slice(0, limit),
-    [rows, types, limit]
+    () => (rows || []).filter((r) => types.includes(r.type) && fromHere(r)).map(toCard).filter((c) => targetFor(c.raw)).slice(0, limit),
+    [rows, types, limit, fromHere]
   );
   const searches = useMemo(() => {
     if (!onPickSearch) return [];
     const seen = new Set();
     return (rows || [])
-      .filter((r) => r.type === 'search' && r.query && !seen.has(r.query.toLowerCase()) && seen.add(r.query.toLowerCase()))
+      .filter((r) => r.type === 'search' && r.query && fromHere(r) && !seen.has(r.query.toLowerCase()) && seen.add(r.query.toLowerCase()))
       .map((r) => r.query)
       .slice(0, 6);
-  }, [rows, onPickSearch]);
+  }, [rows, onPickSearch, fromHere]);
 
   if (rows === null) return null;
   if (cards.length === 0 && searches.length === 0) return fallback;

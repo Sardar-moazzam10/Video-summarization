@@ -40,7 +40,7 @@ const KNOWLEDGE_BASE = {
   // ── FINDING VIDEOS ────────────────────────────────
   "How do I find videos?": {
     answer:
-      "There are two ways to find YouTube videos on VidFusion:\n\n**Search (Navbar → Search)**\nType any YouTube search query — e.g. \"Lex Fridman podcast AI\" — and results appear as cards. Click any card to select it.\n\n**Discover (Navbar → Discover)**\nChoose from topic pills: Technology, Health, Business, Sports, Science, Gaming, Motivation, and more. VidFusion fetches the top YouTube videos for that topic automatically.\n\nBoth paths lead to the same selection flow: pick 1–5 videos, choose duration, click Summarize.",
+      "There are two ways to find YouTube videos on VidFusion:\n\n**Search (sidebar → Search)**\nType any YouTube search query — e.g. \"Lex Fridman podcast AI\" — and results appear as cards. Click any card to select it.\n\n**Discover (Navbar → Discover)**\nChoose from topic pills: Technology, Health, Business, Sports, Science, Gaming, Motivation, and more. VidFusion fetches the top YouTube videos for that topic automatically.\n\nBoth paths lead to the same selection flow: pick 1–5 videos, choose duration, click Summarize.",
     followUps: [
       "What output durations are available?",
       "When should I select multiple videos?",
@@ -137,7 +137,7 @@ const KNOWLEDGE_BASE = {
   // ── TRANSCRIPT VIEWER ─────────────────────────────
   "How do I view the raw transcript?": {
     answer:
-      "Go to **Navbar → Transcripts** (or directly to /transcript-viewer).\n\nYou'll see the word-for-word transcript of any YouTube video with timestamps. Use this when:\n• You want to read the original content yourself\n• You want to find the exact quote and timestamp\n• You want to verify the summary is accurate\n\nYou can also go to /transcript-viewer/{videoId} to jump directly to a specific video's transcript.",
+      "Go to **Transcripts** in the sidebar (or directly to /transcript-viewer).\n\nYou'll see the word-for-word transcript of any YouTube video with timestamps. Use this when:\n• You want to read the original content yourself\n• You want to find the exact quote and timestamp\n• You want to verify the summary is accurate\n\nYou can also go to /transcript-viewer/{videoId} to jump directly to a specific video's transcript.",
     followUps: [
       "What is in my account history?",
       "How do I manage my account?",
@@ -158,7 +158,7 @@ const KNOWLEDGE_BASE = {
 
   "How do I manage my account?": {
     answer:
-      "Click your **username in the top-right navbar → Manage Account**. You have three pages:\n\n**Account Info (/account-info)**\n• View and update your name and email\n• See your account creation date\n\n**Security (/security)**\n• Change your password (requires current password to confirm)\n\n**History (/history)**\n• All your searches, summaries, watched videos, and transcript views\n• Filter by type; click any entry to revisit it",
+      "Use the sidebar: **Settings** for your account and password, **Library** for your work.\n\n**Settings → Account (/account-info)**\n• View and update your name and email\n• See your account creation date\n\n**Settings → Security (/security)**\n• Change your password (requires current password to confirm)\n\n**Library (/history)**\n• All your searches, summaries, watched videos, and transcript views\n• Filter by type; click any entry to revisit it",
     followUps: [
       "How do I change my password?",
       "What is in my account history?",
@@ -168,7 +168,7 @@ const KNOWLEDGE_BASE = {
 
   "How do I change my password?": {
     answer:
-      "Go to **Navbar → your username → Manage Account → Security** (or /security directly).\n\nEnter your current password, then your new password twice. Click Save. If you forgot your password, use the **Forgot Password** link on the login page:\n\n/forgot-password → enter email → receive 6-digit code → /verify-code → /reset-password → done.",
+      "Go to **Settings → Security** (or /security directly).\n\nEnter your current password, then your new password twice. Click Save. If you forgot your password, use the **Forgot Password** link on the login page:\n\n/forgot-password → enter email → receive 6-digit code → /verify-code → /reset-password → done.",
     followUps: [
       "How do I manage my account?",
       "How do I get started?",

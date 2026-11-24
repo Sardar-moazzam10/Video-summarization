@@ -152,19 +152,6 @@ export default function AppShell({ children }) {
             )}
           </div>
 
-          <button
-            type="button"
-            className="vfs-jump"
-            onClick={() => setPaletteOpen(true)}
-            onMouseEnter={showTip('Jump to…')}
-            onMouseLeave={hideTip}
-            aria-label="Jump to a page"
-          >
-            <ShellIcon name="search" />
-            <span className="vfs-lbl">Jump to…</span>
-            {!mobile && <kbd className="vfs-kbd">Ctrl K</kbd>}
-          </button>
-
           <nav className="vfs-nav" aria-label="Pages">
             {menu.map(([group, items]) => (
               <div key={group} className="vfs-group" role="group" aria-label={group}>
@@ -194,10 +181,6 @@ export default function AppShell({ children }) {
                 <ShellIcon name="home" />
                 <span className="vfs-lbl">Back to site</span>
               </Link>
-              <button type="button" className="vfs-item vfs-item--danger" onClick={logout} onMouseEnter={showTip('Log out')} onMouseLeave={hideTip}>
-                <ShellIcon name="out" />
-                <span className="vfs-lbl">Log out</span>
-              </button>
             </div>
           </nav>
 
@@ -207,6 +190,9 @@ export default function AppShell({ children }) {
               <b>{displayName}</b>
               <small>{role === 'admin' ? 'Admin' : 'User'}</small>
             </div>
+            <button type="button" className="vfs-logout" onClick={logout} aria-label="Log out" onMouseEnter={showTip('Log out')} onMouseLeave={hideTip}>
+              <ShellIcon name="out" size={18} />
+            </button>
           </div>
         </div>
       </aside>

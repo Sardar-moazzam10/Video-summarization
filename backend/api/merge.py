@@ -690,6 +690,8 @@ async def create_merge_job(
         style=request.style,
         summary_scope=intent["summary_scope"],
         source_scope=intent["source_scope"],
+        # Older clients send no origin; a keyword-scoped request can only come from Keyword search.
+        origin=request.origin or ("keyword" if intent["summary_scope"] == "keyword" else None),
         discovery_query=intent["discovery_query"],
         summary_query=intent["summary_query"],
         query=getattr(request, "query", None),
@@ -747,7 +749,7 @@ async def create_merge_job(
             from ..services.auth_service import AuthService
             await AuthService(await get_database()).record_started_summary(
                 current_user["username"], job.job_id, canonical_video_ids,
-                job.query or job.discovery_query,
+                job.query or job.summary_query or job.discovery_query, job.origin,
             )
         except Exception:
             logger.exception("Could not add job %s to the library", job.job_id)

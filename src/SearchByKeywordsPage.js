@@ -49,6 +49,7 @@ export const buildKeywordMergeRequest = (videoIds, durationMinutes, term) => {
     style: 'educational',
     summary_scope: 'keyword',
     source_scope: videoIds.length === 1 ? 'single' : 'multi',
+    origin: 'keyword',
     summary_query: normalizedTerm || undefined,
     selected_keywords: selectedKeywordsFromInput(normalizedTerm),
   };
@@ -253,7 +254,10 @@ const SearchByKeywordsPage = () => {
           body: JSON.stringify({
             username,
             type: 'search',
+            origin: 'keyword',
             query: term,
+            // The top match gives the search its card image in the Library.
+            videoIds: collected[0] && getVideoId(collected[0].video) ? [getVideoId(collected[0].video)] : undefined,
             timestamp: new Date().toISOString(),
           }),
         });
@@ -272,6 +276,15 @@ const SearchByKeywordsPage = () => {
   }, []);
 
   const handleSearch = () => runSearch(keyword);
+
+  const clearSearch = () => {
+    setKeyword('');
+    setResults([]);
+    setSelectedVideos([]);
+    setHasSearched(false);
+    setErrorMsg('');
+    ['keywordSelectedVideos', 'keyword', 'results'].forEach((key) => sessionStorage.removeItem(key));
+  };
 
   const toggleSelect = (videoId) => {
     const { selection, blocked } = toggleSource(selectedVideos, videoId);
@@ -356,7 +369,8 @@ const SearchByKeywordsPage = () => {
       
       const data = await res.json();
       if (res.ok && data.job_id) {
-        sessionStorage.removeItem('keywordSelectedVideos');
+        // The search has done its job; the page opens fresh next time.
+        ['keywordSelectedVideos', 'keyword', 'results'].forEach((key) => sessionStorage.removeItem(key));
         navigate(`/merged-player/${data.job_id}`, {
           state: { query: term }
         });
@@ -406,7 +420,7 @@ const SearchByKeywordsPage = () => {
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
             />
             {keyword && !loading && (
-              <button type="button" className="vf-kw-x" aria-label="Clear keyword" onClick={() => setKeyword('')}>
+              <button type="button" className="vf-kw-x" aria-label="Clear keyword" onClick={clearSearch}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
@@ -596,7 +610,7 @@ const SearchByKeywordsPage = () => {
                   ) : (
                     <>
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-                      Add to Merge
+                      Add to summary
                     </>
                   )}
                 </button>
@@ -731,8 +745,9 @@ const SearchByKeywordsPage = () => {
         {/* Initial landing empty state */}
         {!loading && !hasSearched && results.length === 0 && (
           <RecentWork
-            title="Your recent summaries"
+            title="Your keyword summaries"
             types={RECENT_TYPES}
+            origin="keyword"
             onPickSearch={(q) => navigate(`/search/${encodeURIComponent(q)}`)}
             fallback={
           <PageGuide

@@ -40,7 +40,7 @@
   z-index: 1;
   width: 100%;
   max-width: 520px;
-  padding: 100px 20px 60px;
+  padding: var(--page-top, 100px) 20px 60px;
 }
 
 /* Header */
@@ -183,7 +183,7 @@
 
 @media (max-width: 600px) {
   .contact-container {
-    padding: 90px 16px 40px;
+    padding: var(--page-top, 90px) 16px 40px;
   }
 
   .contact-card {
