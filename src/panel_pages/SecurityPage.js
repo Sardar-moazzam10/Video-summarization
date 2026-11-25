@@ -5,7 +5,7 @@ import ShellIcon from '../shell/ShellIcon.jsx';
 import '../components/settings/settings.css';
 import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
 
-const MIN_PASSWORD_LENGTH = 6;
+const MIN_PASSWORD_LENGTH = 8;
 
 const SecurityPage = () => {
   const [oldPassword, setOldPassword] = useState('');

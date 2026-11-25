@@ -54,8 +54,8 @@ const SignupPage = () => {
     setMessage('');
     setIsError(false);
 
-    if (formData.password.length < 6) {
-      setMessage('Password must be at least 6 characters.');
+    if (formData.password.length < 8) {
+      setMessage('Password must be at least 8 characters.');
       setIsError(true);
       return;
     }

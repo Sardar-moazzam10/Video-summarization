@@ -58,17 +58,25 @@ const AdminAccountInfoPage = () => {
   };
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
 
   const handleDelete = () => {
-    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/delete/${username}`, { method: 'DELETE' })
-      .then(res => res.json())
-      .then(data => {
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/delete/${username}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: deletePassword }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        // Only a confirmed delete may end the session; a refused one (wrong password,
+        // last admin) must leave the admin signed in and say why.
+        if (!res.ok) throw new Error(extractErrorMessage(data, 'Account deletion failed.'));
         localStorage.removeItem('user');
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         window.location.href = '/login';
       })
-      .catch(() => { setMessage('Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); });
+      .catch((err) => { setMessage(err.message || 'Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); setDeletePassword(''); });
   };
 
   return (
@@ -189,11 +197,13 @@ const AdminAccountInfoPage = () => {
                     <p className="admin-confirm-text">
                       This will permanently delete your account and all data. This cannot be undone.
                     </p>
+                    <input className="admin-input" style={{ marginBottom: 12 }} type="password" autoComplete="current-password" placeholder="Confirm with your password"
+                      aria-label="Confirm with your password" value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} />
                     <div className="admin-confirm-actions">
-                      <button className="admin-btn-danger" onClick={handleDelete}>
+                      <button className="admin-btn-danger" onClick={handleDelete} disabled={!deletePassword}>
                         Yes, Delete My Account
                       </button>
-                      <button className="admin-btn-secondary" onClick={() => setShowDeleteConfirm(false)}>
+                      <button className="admin-btn-secondary" onClick={() => { setShowDeleteConfirm(false); setDeletePassword(''); }}>
                         Cancel
                       </button>
                     </div>

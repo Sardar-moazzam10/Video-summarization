@@ -52,3 +52,24 @@ test('a rejected admin username change is shown as an error, not as success', as
   expect(screen.queryByText('Updated successfully')).not.toBeInTheDocument();
   expect(JSON.parse(localStorage.getItem('user')).username).toBe('qa_other');
 });
+
+test('a refused admin delete (wrong password) keeps the admin signed in and shows why', async () => {
+  localStorage.setItem('user', JSON.stringify({ username: 'qa_other', role: 'admin' }));
+  localStorage.setItem('access_token', 'token-abc');
+  authenticatedFetch.mockImplementation((url, options = {}) => {
+    if (url.includes('/user/delete/')) return respond(400, { success: false, message: 'Incorrect password' });
+    return respond(200, { firstName: 'QA', lastName: 'Other', username: 'qa_other', email: 'qa_other@example.com' });
+  });
+  render(<AdminAccountInfoPage />);
+  await screen.findByDisplayValue('qa_other');
+
+  fireEvent.click(screen.getByRole('button', { name: /Delete My Account/i }));
+  const confirm = await screen.findByRole('button', { name: /Yes, Delete My Account/i });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Confirm with your password/i), { target: { value: 'wrong-pass' } });
+  // The motion mock remounts on every render, so look the button up again.
+  fireEvent.click(screen.getByRole('button', { name: /Yes, Delete My Account/i }));
+
+  expect(await screen.findByText('Incorrect password')).toBeInTheDocument();
+  expect(localStorage.getItem('access_token')).toBe('token-abc');
+});

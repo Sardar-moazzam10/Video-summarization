@@ -96,9 +96,29 @@ test('a rejected account delete keeps the user logged in and explains why', asyn
   await screen.findByDisplayValue('qa_tester');
 
   fireEvent.click(screen.getByRole('button', { name: /Delete My Account/i }));
+  fireEvent.change(await screen.findByLabelText(/Confirm with your password/i), { target: { value: 'whatever-1' } });
   fireEvent.click(await screen.findByRole('button', { name: /Yes, Delete My Account/i }));
 
   expect(await screen.findByText('You cannot delete this account')).toBeInTheDocument();
+  expect(localStorage.getItem('access_token')).toBe('token-123');
+  expect(hrefSetter).not.toHaveBeenCalled();
+});
+
+test('deleting needs the password, sends it, and a wrong one keeps the user signed in', async () => {
+  const remove = jest.fn(() => respond(400, { success: false, message: 'Incorrect password' }));
+  mockApi({ update: () => respond(200, {}), remove });
+  render(<AccountInfoPage />);
+  await screen.findByDisplayValue('qa_tester');
+
+  fireEvent.click(screen.getByRole('button', { name: /Delete My Account/i }));
+  const confirm = await screen.findByRole('button', { name: /Yes, Delete My Account/i });
+  expect(confirm).toBeDisabled(); // no password typed yet
+
+  fireEvent.change(screen.getByLabelText(/Confirm with your password/i), { target: { value: 'wrong-pass' } });
+  fireEvent.click(confirm);
+
+  expect(await screen.findByText('Incorrect password')).toBeInTheDocument();
+  expect(JSON.parse(authenticatedFetch.mock.calls.find(([u]) => u.includes('/user/delete/'))[1].body)).toEqual({ password: 'wrong-pass' });
   expect(localStorage.getItem('access_token')).toBe('token-123');
   expect(hrefSetter).not.toHaveBeenCalled();
 });

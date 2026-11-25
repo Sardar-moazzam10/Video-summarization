@@ -28,6 +28,7 @@ const AccountInfoPage = () => {
   const [message, setMessage] = useState('');
   const [msgType, setMsgType] = useState('success');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
   const stored = JSON.parse(localStorage.getItem('user')) || {};
   const username = stored.username;
 
@@ -67,13 +68,17 @@ const AccountInfoPage = () => {
   };
 
   const handleDelete = () => {
-    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/delete/${username}`, { method: 'DELETE' })
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/delete/${username}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: deletePassword }),
+    })
       .then(res => readOrThrow(res, 'Account deletion failed.'))
       .then(() => {
         clearSession();
         window.location.href = '/login';
       })
-      .catch((err) => { setMessage(err.message || 'Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); });
+      .catch((err) => { setMessage(err.message || 'Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); setDeletePassword(''); });
   };
 
   const fullName = [saved.firstName, saved.lastName].filter(Boolean).join(' ') || saved.username || username || 'Your account';
@@ -159,11 +164,18 @@ const AccountInfoPage = () => {
                     <option value="other">Other</option>
                   </select>
                 </div>
+                <div className="vf-set-field">
+                  <label htmlFor="vf-set-delete-pw">Confirm with your password</label>
+                  <div className="vf-set-input">
+                    <input id="vf-set-delete-pw" type="password" autoComplete="current-password"
+                      value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} />
+                  </div>
+                </div>
                 <div className="vf-set-actions" style={{ marginTop: 0 }}>
-                  <button type="button" className="vf-set-btn vf-set-btn--danger" onClick={handleDelete}>
+                  <button type="button" className="vf-set-btn vf-set-btn--danger" onClick={handleDelete} disabled={!deletePassword}>
                     Yes, Delete My Account
                   </button>
-                  <button type="button" className="vf-set-btn vf-set-btn--ghost" onClick={() => setShowDeleteConfirm(false)}>
+                  <button type="button" className="vf-set-btn vf-set-btn--ghost" onClick={() => { setShowDeleteConfirm(false); setDeletePassword(''); }}>
                     Cancel
                   </button>
                 </div>
