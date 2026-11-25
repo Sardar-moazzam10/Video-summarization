@@ -9,7 +9,7 @@ from typing import Optional
 import uuid
 
 from ..core.config import get_settings
-from ..core.security import hash_password, verify_password, create_token_response
+from ..core.security import hash_password, verify_password, create_token_response, verify_token
 
 
 settings = get_settings()
@@ -47,6 +47,29 @@ def verify_sha256(plain_password: str, hashed_password: str) -> bool:
     return hmac.compare_digest(candidate, hashed_password)
 
 
+# Collections holding per-user data, with the field that names the owner. Deleting an
+# account purges each; test_account_lifecycle fails if one is missed.
+USER_OWNED_COLLECTIONS = (
+    ("history", "username"),
+    ("jobs", "user_id"),
+    ("reels", "user_id"),
+    ("refresh_tokens", "user_id"),
+)
+
+# Wrong-password throttle, per (account, IP): the first few misses are free, then each
+# further miss doubles the wait. Keyed by IP as well so an attacker can't lock the owner out.
+# A refresh token presented again within this many seconds of being rotated is treated as
+# concurrent use (two tabs, or a retry after a lost response), not theft. Browsers do not
+# share localStorage instantly across tabs, so a strict "once only" rule logs users out.
+REFRESH_REUSE_LEEWAY_SECONDS = 10
+
+LOGIN_FREE_FAILURES = 5
+LOGIN_BASE_WAIT_SECONDS = 30
+LOGIN_MAX_WAIT_SECONDS = 900
+LOGIN_THROTTLE_TTL = timedelta(hours=24)
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,30}$")  # same rule as UserUpdate
+
 HISTORY_LIMIT = 500  # newest entries returned per user; bounds payload size and query time
 
 
@@ -56,6 +79,8 @@ class AuthService:
         self._db = db
         self.history = db["history"]
         self.password_resets = db["password_resets"]
+        self.refresh_tokens = db["refresh_tokens"]
+        self.login_throttle = db["login_throttle"]
 
     async def ensure_security_indexes(self) -> None:
         try:
@@ -63,6 +88,9 @@ class AuthService:
             await self.users.create_index("email", unique=True)
             await self.users.create_index("username", unique=True)
             await self.password_resets.create_index("expires_at", expireAfterSeconds=0)
+            await self.refresh_tokens.create_index("expires_at", expireAfterSeconds=0)
+            await self.refresh_tokens.create_index("fam")
+            await self.login_throttle.create_index("expires_at", expireAfterSeconds=0)
             # Library reads are "this user's newest items"; without this every read scans all users.
             await self.history.create_index([("username", 1), ("timestamp", -1)])
         except (AttributeError, TypeError):
@@ -154,7 +182,13 @@ class AuthService:
                 {"_id": user["_id"]},
                 {"$set": {"user_id": user["user_id"], "auth_version": 0}},
             )
-        token_response = create_token_response({
+        token_response = await self._issue_tokens(user)
+        return {"success": True, "message": "Login successful", **token_response}
+
+    async def _issue_tokens(self, user: dict, family: Optional[str] = None) -> dict:
+        """Access + refresh pair; the refresh token is recorded so it can be rotated and revoked."""
+        await self.ensure_security_indexes()
+        response = create_token_response({
             "user_id": user["user_id"],
             "username": user["username"],
             "email": user["email"],
@@ -162,8 +196,97 @@ class AuthService:
             "firstName": user.get("firstName", ""),
             "lastName": user.get("lastName", ""),
             "auth_version": int(user.get("auth_version", 0)),
+        }, family=family)
+        claims = verify_token(response["refresh_token"]) or {}
+        await self.refresh_tokens.insert_one({
+            "_id": claims["jti"],
+            "fam": claims["fam"],
+            "user_id": user["user_id"],
+            "used": False,
+            "expires_at": datetime.fromtimestamp(claims["exp"], tz=timezone.utc).replace(tzinfo=None),
         })
-        return {"success": True, "message": "Login successful", **token_response}
+        return response
+
+    async def refresh_session(self, refresh_token: str) -> Optional[dict]:
+        """Exchange a refresh token for a new pair. Each token works once; replaying a used
+        one means it leaked, so the whole chain is revoked. Idempotency key: the token's jti."""
+        claims = verify_token(refresh_token or "")
+        if not claims or claims.get("type") != "refresh" or not claims.get("jti") or not claims.get("fam"):
+            return None
+        family = claims["fam"]
+        now = _utcnow()
+        claimed = await self.refresh_tokens.find_one_and_update(
+            {"_id": claims["jti"], "used": False}, {"$set": {"used": True, "used_at": now}}
+        )
+        if not claimed:
+            previous = await self.refresh_tokens.find_one({"_id": claims["jti"]})
+            used_at = (previous or {}).get("used_at")
+            concurrent = bool(
+                used_at and (now - used_at).total_seconds() <= REFRESH_REUSE_LEEWAY_SECONDS
+            )
+            if not concurrent:
+                await self.refresh_tokens.delete_many({"fam": family})
+                return None
+        user = await self.users.find_one({"user_id": str(claims.get("sub"))})
+        if (
+            not user
+            or user.get("isActive") is False
+            or int(claims.get("auth_version", 0)) != int(user.get("auth_version", 0))
+        ):
+            await self.refresh_tokens.delete_many({"fam": family})
+            return None
+        return await self._issue_tokens(user, family=family)
+
+    async def logout(self, refresh_token: str) -> None:
+        claims = verify_token(refresh_token or "")
+        if claims and claims.get("type") == "refresh" and claims.get("fam"):
+            await self.refresh_tokens.delete_many({"fam": claims["fam"]})
+
+    @staticmethod
+    def _throttle_id(account: str, ip: str) -> str:
+        return hashlib.sha256(f"{(account or '').strip().lower()}|{ip}".encode()).hexdigest()
+
+    async def login_wait_seconds(self, account: str, ip: str) -> int:
+        row = await self.login_throttle.find_one({"_id": self._throttle_id(account, ip)})
+        locked_until = (row or {}).get("locked_until")
+        if not locked_until:
+            return 0
+        remaining = (locked_until - _utcnow()).total_seconds()
+        return max(0, int(remaining) + (1 if remaining % 1 else 0))
+
+    async def record_login_failure(self, account: str, ip: str) -> None:
+        await self.ensure_security_indexes()
+        now = _utcnow()
+        row = await self.login_throttle.find_one_and_update(
+            {"_id": self._throttle_id(account, ip)},
+            {"$inc": {"fails": 1}, "$set": {"expires_at": now + LOGIN_THROTTLE_TTL}},
+            upsert=True,
+            return_document=True,
+        )
+        over = int(row["fails"]) - LOGIN_FREE_FAILURES
+        if over >= 0:
+            wait = min(LOGIN_MAX_WAIT_SECONDS, LOGIN_BASE_WAIT_SECONDS * (2 ** over))
+            await self.login_throttle.update_one(
+                {"_id": row["_id"]}, {"$set": {"locked_until": now + timedelta(seconds=wait)}}
+            )
+
+    async def clear_login_failures(self, account: str, ip: str) -> None:
+        await self.login_throttle.delete_one({"_id": self._throttle_id(account, ip)})
+
+    async def _purge_user_data(self, user: dict) -> None:
+        """Remove everything the account owns. Deletes are idempotent, so a retry after a
+        partial failure finishes the job. Media files on disk age out via storage_hygiene."""
+        for collection, field in USER_OWNED_COLLECTIONS:
+            owner = user.get(field)
+            if owner:
+                await self._db[collection].delete_many({field: owner})
+        if user.get("email"):
+            await self.password_resets.delete_one({"_id": user["email"]})
+
+    async def _rename_owner(self, old: str, new: str) -> None:
+        """History is keyed by username; carry it across a rename. Idempotent (update_many)."""
+        if old != new:
+            await self.history.update_many({"username": old}, {"$set": {"username": new}})
 
     async def get_user(self, username: str) -> Optional[dict]:
         return await self.users.find_one(
@@ -188,22 +311,29 @@ class AuthService:
         )
         if result.matched_count == 0:
             return {"success": False, "message": "User not found"}
+        await self._rename_owner(username, update_data.get("username", username))
         return {
             "success": True,
             "message": "User updated successfully",
             "newUsername": update_data.get("username", username),
         }
 
+    @staticmethod
+    def _password_matches(user: dict, password: str) -> bool:
+        stored_hash = user.get("password", "")
+        if is_sha256_hash(stored_hash):
+            return verify_sha256(password, stored_hash)
+        return verify_password(password, stored_hash)
+
+    async def verify_user_password(self, username: str, password: str) -> bool:
+        user = await self.users.find_one({"username": username})
+        return bool(user and password and self._password_matches(user, password))
+
     async def update_password(self, username: str, old_password: str, new_password: str) -> dict:
         user = await self.users.find_one({"username": username})
         if not user:
             return {"success": False, "message": "User not found"}
-        stored_hash = user.get("password", "")
-        valid = (
-            verify_sha256(old_password, stored_hash)
-            if is_sha256_hash(stored_hash)
-            else verify_password(old_password, stored_hash)
-        )
+        valid = self._password_matches(user, old_password)
         if not valid:
             return {"success": False, "message": "Invalid old password"}
         await self.users.update_one(
@@ -222,6 +352,8 @@ class AuthService:
         if user.get("role") == "admin" and await self.count_active_admins() <= 1:
             return {"success": False, "message": "Cannot delete the last active admin account."}
         result = await self.users.delete_one({"username": username})
+        if result.deleted_count:
+            await self._purge_user_data(user)
         return {
             "success": result.deleted_count > 0,
             "message": "User deleted successfully" if result.deleted_count else "Delete failed",
@@ -306,8 +438,9 @@ class AuthService:
             return {"success": False, "message": "Invalid or expired reset token"}
         return {"success": True, "message": "Password updated"}
 
-    async def get_all_users(self) -> list:
-        return await self.users.find({}, {"_id": 0, "password": 0}).to_list(length=None)
+    async def get_all_users(self, skip: int = 0, limit: int = 500) -> list:
+        cursor = self.users.find({}, {"_id": 0, "password": 0}).sort("created_at", 1).skip(skip).limit(limit)
+        return await cursor.to_list(length=limit)
 
     async def toggle_user_status(self, username: str) -> dict:
         user = await self.users.find_one({"username": username})
@@ -333,8 +466,10 @@ class AuthService:
         role = user_data.get("role", "user")
         if not email or not password or not username:
             return {"success": False, "message": "Email, username, and password are required"}
-        if len(password) < 6:
-            return {"success": False, "message": "Password must be at least 6 characters"}
+        if not USERNAME_RE.match(username):
+            return {"success": False, "message": "Username must be 3-30 letters, numbers, dots, dashes or underscores"}
+        if len(password) < 8:
+            return {"success": False, "message": "Password must be at least 8 characters"}
         if role not in ("user", "admin"):
             return {"success": False, "message": "Invalid role"}
         if await self.users.find_one({"$or": [{"email": email}, {"username": username}]}):
@@ -362,6 +497,8 @@ class AuthService:
         new_email = (update_data.get("email") or "").strip().lower()
         new_role = update_data.get("role")
         if new_username and new_username != username:
+            if not USERNAME_RE.match(new_username):
+                return {"success": False, "message": "Username must be 3-30 letters, numbers, dots, dashes or underscores"}
             if await self.users.find_one({"username": new_username}):
                 return {"success": False, "message": "Username is already taken"}
             clean["username"] = new_username
@@ -389,6 +526,7 @@ class AuthService:
             ):
                 update["$inc"] = {"auth_version": 1}
             await self.users.update_one({"username": username}, update)
+            await self._rename_owner(username, clean.get("username", username))
         return {
             "success": True,
             "message": "User updated successfully",

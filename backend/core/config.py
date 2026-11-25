@@ -25,12 +25,16 @@ class Settings(BaseSettings):
         description="JWT signing key - MUST set in production"
     )
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_HOURS: int = 720  # 30 days
+    # Short on purpose: the browser renews it with the refresh token (7 days, revocable).
+    ACCESS_TOKEN_EXPIRE_HOURS: int = 1
 
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60
     # Login/signup/reset attempts per IP per minute (separate bucket).
     AUTH_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1)
+    # Addresses of reverse proxies whose X-Forwarded-For is believed (JSON list in .env).
+    # Empty = use the socket address, so the header can't be spoofed.
+    TRUSTED_PROXY_IPS: List[str] = []
 
     # CORS
     ALLOWED_ORIGINS: List[str] = [
@@ -156,6 +160,8 @@ class Settings(BaseSettings):
     # requests only. Blank = connect directly. Never used for video/audio downloads,
     # which are large and usually billed per GB on proxy plans.
     YOUTUBE_PROXY_URL: str = ""
+    # Netscape cookies file for yt-dlp. Empty = cookies.txt in the repo root.
+    YT_COOKIES_PATH: str = ""
 
     # =====================================================
     # DURATION PROFILES
@@ -340,3 +346,24 @@ def get_hf_token() -> Optional[str]:
         except Exception:
             token = ""
     return token or None
+
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_COOKIE_EXPIRED_MARKERS = (
+    "cookies are no longer valid",
+    "sign in to confirm you",  # YouTube's bot check, which cookies normally avoid
+)
+
+
+def youtube_cookies_path() -> str:
+    """One absolute cookies location for every yt-dlp call, independent of the working directory."""
+    configured = get_settings().YT_COOKIES_PATH.strip()
+    if configured:
+        return configured if os.path.isabs(configured) else os.path.join(_REPO_ROOT, configured)
+    return os.path.join(_REPO_ROOT, "cookies.txt")
+
+
+def cookies_look_expired(yt_dlp_error: str) -> bool:
+    """Heuristic on yt-dlp's error text; used only to log a warning, never to change behaviour."""
+    text = (yt_dlp_error or "").lower().replace("’", "'")
+    return any(marker in text for marker in _COOKIE_EXPIRED_MARKERS)

@@ -98,6 +98,10 @@ def create_refresh_token(
         expires_delta or timedelta(days=7)
     )
 
+    # jti identifies this single token (so it can be marked used); fam ties a
+    # rotation chain together so a replayed token can revoke the whole chain.
+    to_encode.setdefault("jti", uuid.uuid4().hex)
+    to_encode.setdefault("fam", uuid.uuid4().hex)
     to_encode.update({
         "exp": expire,
         "iat": now,
@@ -275,7 +279,7 @@ def require_role(required_role: str):
 # TOKEN RESPONSE HELPER
 # =====================================================
 
-def create_token_response(user_data: Dict[str, Any]) -> Dict[str, Any]:
+def create_token_response(user_data: Dict[str, Any], family: Optional[str] = None) -> Dict[str, Any]:
     """
     Create standard token response for login/signup.
 
@@ -298,7 +302,10 @@ def create_token_response(user_data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
     access_token = create_access_token(token_data)
-    refresh_token = create_refresh_token({"sub": user_data["user_id"]})
+    refresh_data = {"sub": user_data["user_id"], "auth_version": int(user_data.get("auth_version", 0))}
+    if family:
+        refresh_data["fam"] = family
+    refresh_token = create_refresh_token(refresh_data)
 
     return {
         "access_token": access_token,

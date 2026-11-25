@@ -10,7 +10,7 @@ class UserCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8)
     # Single optional display name — split into firstName/lastName server-side.
     name: Optional[str] = Field(default="", max_length=100)
     # Legacy identity fields — now optional and auto-filled by the auth service
@@ -39,17 +39,18 @@ class UserUpdate(BaseModel):
     firstName: Optional[str] = None
     lastName: Optional[str] = None
     email: Optional[EmailStr] = None
-    username: Optional[str] = None
+    # Usernames sit in URL paths, so keep them to URL-safe characters.
+    username: Optional[str] = Field(default=None, min_length=3, max_length=30, pattern=r"^[A-Za-z0-9._-]+$")
 
 
 class PasswordUpdate(BaseModel):
     oldPassword: str
-    newPassword: str = Field(..., min_length=6)
+    newPassword: str = Field(..., min_length=8)
 
 
 class PasswordReset(BaseModel):
     reset_token: str = Field(..., min_length=32, max_length=256)
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8)
 
 
 class VerificationCode(BaseModel):
@@ -71,3 +72,7 @@ class HistoryItem(BaseModel):
     # The page this came from (search, keyword, discover, reels), so the Library can group by it.
     origin: Optional[Literal["search", "keyword", "discover", "reels"]] = None
     timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+
+class AccountDeletion(BaseModel):
+    password: str = ""

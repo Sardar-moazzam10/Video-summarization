@@ -1,13 +1,17 @@
 """Authentication, account, history and admin API routes."""
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.responses import JSONResponse
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, EmailStr
 
+from ..core.client_ip import resolve_client_ip
+from ..core.config import get_settings
 from ..core.database import get_database
 from ..core.security import get_current_user, require_role
 from ..models.user import (
+    AccountDeletion,
     HistoryItem,
     PasswordReset,
     PasswordUpdate,
@@ -47,14 +51,58 @@ async def signup(user: UserCreate, service: AuthService = Depends(get_auth_servi
     return result
 
 
+def _client_ip(request: Request) -> str:
+    return resolve_client_ip(
+        request.client.host if request.client else None,
+        request.headers.get("x-forwarded-for"),
+        get_settings().TRUSTED_PROXY_IPS,
+    )
+
+
 @router.post("/login")
-async def login(credentials: UserLogin, service: AuthService = Depends(get_auth_service)):
+async def login(
+    credentials: UserLogin,
+    request: Request,
+    service: AuthService = Depends(get_auth_service),
+):
+    ip = _client_ip(request)
+    wait = await service.login_wait_seconds(credentials.login, ip)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed attempts. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
     result = await service.login(credentials.login, credentials.password)
     if not result:
+        await service.record_login_failure(credentials.login, ip)
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    await service.clear_login_failures(credentials.login, ip)
     if result.get("success") is False:
         raise HTTPException(status_code=403, detail=result.get("message"))
     return result
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+@router.post("/refresh")
+async def refresh(data: RefreshRequest, service: AuthService = Depends(get_auth_service)):
+    result = await service.refresh_session(data.refresh_token)
+    if not result:
+        raise HTTPException(
+            status_code=401,
+            detail="Session expired. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return {"success": True, **result}
+
+
+@router.post("/logout")
+async def logout(data: RefreshRequest, service: AuthService = Depends(get_auth_service)):
+    await service.logout(data.refresh_token)
+    return {"success": True}
 
 
 @router.post("/send-verification-code")
@@ -132,10 +180,20 @@ async def update_user(
 @router.delete("/user/delete/{username}")
 async def delete_user(
     username: str,
+    data: Optional[AccountDeletion] = Body(default=None),
     service: AuthService = Depends(get_auth_service),
     principal: Dict[str, Any] = Depends(get_current_user),
 ):
     _require_self_or_admin(username, principal)
+    # A stolen or left-open session must not be enough to erase an account: the owner
+    # re-enters their password. An admin removing someone else's account does not.
+    if principal.get("username") == username:
+        password = (data.password if data else "") or ""
+        if not password:
+            return JSONResponse(status_code=400, content={"success": False, "message": "Enter your password to delete your account"})
+        if not await service.verify_user_password(username, password):
+            # 400, not 401: the frontend treats 401 as an expired session.
+            return JSONResponse(status_code=400, content={"success": False, "message": "Incorrect password"})
     result = await service.delete_user(username)
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["message"])
@@ -154,7 +212,8 @@ async def update_password(
         raise HTTPException(status_code=403, detail="You cannot change this password")
     result = await service.update_password(username, data.oldPassword, data.newPassword)
     if not result["success"]:
-        raise HTTPException(status_code=401, detail=result["message"])
+        # Not 401: the frontend treats 401 as an expired session and signs the user out.
+        return JSONResponse(status_code=400, content=result)
     return result
 
 
@@ -204,10 +263,12 @@ async def delete_history_item(
 
 @router.get("/users")
 async def get_all_users(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(500, ge=1, le=1000),
     service: AuthService = Depends(get_auth_service),
     _admin: Dict[str, Any] = Depends(require_role("admin")),
 ):
-    return await service.get_all_users()
+    return await service.get_all_users(skip=skip, limit=limit)
 
 
 @router.get("/admin/stats")
