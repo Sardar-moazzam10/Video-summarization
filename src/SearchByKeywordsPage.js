@@ -349,14 +349,10 @@ const SearchByKeywordsPage = () => {
     setLoading(true);
     setIsMerging(true);
     try {
-      const token = localStorage.getItem('access_token') || '';
       const term = keyword.trim();
-      const res = await fetch(`${API_BASE_URL}/api/v1/merge`, {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(buildKeywordMergeRequest(selectedVideos, durationMinutes, term)),
       });
       

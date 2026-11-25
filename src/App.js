@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import './App.css';
 import PublicHeader from './components/site/PublicHeader.jsx';
@@ -13,6 +13,7 @@ import { currentUser, homeFor } from './utils/session.js';
 import AssistantWidget from './AssistantWidget.js';
 import { MotionConfig } from 'framer-motion';
 import { ToastProvider } from './context/ToastContext.jsx';
+import RateLimitNotice from './components/ui/RateLimitNotice.jsx';
 
 // Routes outside the landing/auth path load on demand to keep the first bundle small.
 const SearchPage = lazy(() => import('./SearchPage.js'));
@@ -65,6 +66,14 @@ const GuestRoute = ({ children }) => {
 // page has a footer, and it brings its own. ProtectedRoute still owns the real access check.
 const AppFrame = ({ children }) => {
   const { pathname } = useLocation();
+  // A token renewed in place (laptop woke up, tab was asleep) changes who is signed in
+  // without a navigation, so look again when it happens.
+  const [, setSessionVersion] = useState(0);
+  useEffect(() => {
+    const onRenewed = () => setSessionVersion((n) => n + 1);
+    window.addEventListener('vf:session-renewed', onRenewed);
+    return () => window.removeEventListener('vf:session-renewed', onRenewed);
+  }, []);
   const content = <main id="main-content" tabIndex={-1}>{children}</main>;
   if ((isPlatformPath(pathname) || isInfoPath(pathname)) && currentUser()) {
     return <AppShell>{content}</AppShell>;
@@ -104,6 +113,7 @@ const App = () => {
 
   return (
     <ToastProvider>
+    <RateLimitNotice />
     <MotionConfig reducedMotion="user">
     <Router>
       <div className="ambient-glow" ref={glowRef} aria-hidden="true" />

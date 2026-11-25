@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useDialogA11y from '../utils/useDialogA11y.js';
-import { clearSession } from '../utils/session.js';
+import { signOut } from '../utils/sessionRefresh.js';
 import ShellIcon from './ShellIcon.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import ActiveJobPill from './ActiveJobPill.jsx';
@@ -35,7 +35,7 @@ export default function AppShell({ children }) {
   const drawerRef = useDialogA11y(mobile && open, closeDrawer);
 
   const logout = useCallback(() => {
-    clearSession();
+    signOut();
     navigate('/login');
   }, [navigate]);
 

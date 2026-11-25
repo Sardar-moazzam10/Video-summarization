@@ -9,7 +9,7 @@ import { useToast } from './context/ToastContext.jsx';
 import PageGuide from './components/ui/PageGuide.jsx';
 import RecentWork from './components/ui/RecentWork.jsx';
 import './SuggestedPage.css';
-import { API_BASE_URL } from './config/api.js';
+import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
 import useSessionState, { clearSessionState } from './utils/useSessionState.js';
 
@@ -53,7 +53,6 @@ const SuggestedPodcastsPage = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const location = useLocation();
-  const token = localStorage.getItem('access_token') || '';
 
   // Kept for the tab, so leaving Discover and coming back does not throw away the results or the selection.
   const [selectedTopic, setSelectedTopic] = useSessionState('discover:topic', '');
@@ -112,9 +111,9 @@ const SuggestedPodcastsPage = () => {
     setIsSubmitting(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/merge`, {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           video_ids: selectedForMerge,
           target_duration_minutes: durationMinutes,

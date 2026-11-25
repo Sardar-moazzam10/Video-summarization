@@ -4,23 +4,28 @@ import './index.css';
 import App from './App.js'; // Add .js extension
 import reportWebVitals from './reportWebVitals.js'; // Add .js extension
 import axios from 'axios';
+import { installAxiosAuth } from './utils/axiosAuth.js';
+import { clearSession } from './utils/session.js';
+import { ensureSession, startSessionKeepAlive } from './utils/sessionRefresh.js';
 
-// Attach the latest access token at request time. This keeps every axios-based
-// protected API call authenticated without copying security logic into pages.
-axios.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token');
-  if (token) {
-    config.headers = config.headers || {};
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+// Every axios call carries the current token, refreshes it once on a 401 and reports 429s.
+installAxiosAuth(axios);
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(
+const render = () => root.render(
   <React.StrictMode>
     <App />
   </React.StrictMode>
 );
+
+// A tab reopened after sleep has an expired access token but a live refresh token:
+// renew it before the first render so the route guard does not treat the user as signed out.
+ensureSession().catch(() => {}).finally(() => {
+  render();
+  startSessionKeepAlive(() => {
+    clearSession();
+    if (!window.location.pathname.startsWith('/login')) window.location.href = '/login?expired=1';
+  });
+});
 
 reportWebVitals();

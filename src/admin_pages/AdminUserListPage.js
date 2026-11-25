@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import "./AdminPanelStyles.css";
-import { API_BASE_URL } from "../config/api.js";
+import { API_BASE_URL, authenticatedFetch } from "../config/api.js";
 
 const sidebarLinks = [
   { path: "/admin-account-info", label: "Account Info", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> },
@@ -14,7 +14,6 @@ const sidebarLinks = [
 
 const authHeaders = () => ({
   "Content-Type": "application/json",
-  "Authorization": `Bearer ${localStorage.getItem("access_token") || ""}`,
 });
 
 const AdminUserListPage = () => {
@@ -35,7 +34,7 @@ const AdminUserListPage = () => {
   useEffect(() => {
     fetchUsers();
     if (currentUsername) {
-      fetch(`${API_BASE_URL}/api/v1/auth/user/${currentUsername}`, { headers: authHeaders() })
+      authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/${currentUsername}`, { headers: authHeaders() })
         .then(r => r.json())
         .then(d => setUserData(d))
         .catch(() => {});
@@ -43,7 +42,7 @@ const AdminUserListPage = () => {
   }, [currentUsername]);
 
   const fetchUsers = () => {
-    fetch(`${API_BASE_URL}/api/v1/auth/users`, { headers: authHeaders() })
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/users`, { headers: authHeaders() })
       .then(async (res) => {
         if (res.status === 401 || res.status === 403) {
           setMessage("Admin access required.");
@@ -70,7 +69,7 @@ const AdminUserListPage = () => {
   };
 
   const handleUpdate = (user) => {
-    fetch(`${API_BASE_URL}/api/v1/auth/admin/user/${user.originalUsername}`, {
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/admin/user/${user.originalUsername}`, {
       method: "PUT",
       headers: authHeaders(),
       body: JSON.stringify({
@@ -121,7 +120,7 @@ const AdminUserListPage = () => {
   const handleConfirmDelete = () => {
     const target = confirmDeleteUsername;
     setConfirmDeleteUsername(null);
-    fetch(`${API_BASE_URL}/api/v1/auth/user/delete/${target}`, {
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/delete/${target}`, {
       method: "DELETE",
       headers: authHeaders()
     })
@@ -155,7 +154,7 @@ const AdminUserListPage = () => {
       return;
     }
 
-    fetch(`${API_BASE_URL}/api/v1/auth/admin/toggle-user/${user.username}`, {
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/admin/toggle-user/${user.username}`, {
       method: "PATCH",
       headers: authHeaders(),
     })
@@ -189,13 +188,13 @@ const AdminUserListPage = () => {
       setMsgType("error");
       return;
     }
-    if (password.length < 6) {
-      setMessage("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setMessage("Password must be at least 8 characters.");
       setMsgType("error");
       return;
     }
 
-    fetch(`${API_BASE_URL}/api/v1/auth/admin/create-user`, {
+    authenticatedFetch(`${API_BASE_URL}/api/v1/auth/admin/create-user`, {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify(newUser)
@@ -311,7 +310,7 @@ const AdminUserListPage = () => {
                       </div>
                       <div className="admin-field">
                         <label className="admin-label">Password</label>
-                        <input className="admin-input" type="password" placeholder="Password (min 6 chars)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+                        <input className="admin-input" type="password" placeholder="Password (min 8 chars)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
                       </div>
                       <div className="admin-field">
                         <label className="admin-label">Role</label>

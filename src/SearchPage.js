@@ -8,7 +8,7 @@ import { fetchRecommended, fetchVideos } from './youtubeApi.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
 import './Background.css';
 import './search-page.css';
-import { API_BASE_URL } from './config/api.js';
+import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
 import { MAX_SOURCE_VIDEOS, SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
@@ -74,7 +74,6 @@ const SearchPage = () => {
   const { showToast } = useToast();
 
   const username = JSON.parse(localStorage.getItem('user'))?.username;
-  const token = localStorage.getItem('access_token') || '';
 
   useEffect(() => {
     // Same lifetime as the query and selection (this tab), so the three can't drift apart.
@@ -113,9 +112,9 @@ const SearchPage = () => {
       setNoResults(fetchedVideos.length === 0);
 
       if (username && query) {
-        fetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
+        authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username, type: 'search', origin: 'search', query,
             // The top result gives the search its card image in the Library.
@@ -132,7 +131,7 @@ const SearchPage = () => {
       setIsLoading(false);
       setIsSearching(false);
     }
-  }, [username, token]);
+  }, [username]);
 
   // Opened from a Library search card: run that search.
   const requestedQuery = location.state?.query;
@@ -179,9 +178,9 @@ const SearchPage = () => {
   const executeMergeJob = async (videoIds, durationMinutes, allowPartial = false) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/merge`, {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(buildMergeRequest(
           videoIds, durationMinutes, searchQuery, allowPartial
         )),
@@ -220,9 +219,9 @@ const SearchPage = () => {
       // Step 1: Preflight check before expensive merge creation if multi-video
       if (selectedForMerge.length > 1) {
         setIsPreflighting(true);
-        const pfRes = await fetch(`${API_BASE_URL}/api/v1/merge/preflight`, {
+        const pfRes = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge/preflight`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ video_ids: selectedForMerge }),
         });
 

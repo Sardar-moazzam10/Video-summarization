@@ -3,9 +3,11 @@
  */
 
 import { clearSession } from '../utils/session.js';
+import { announceRateLimited, refreshSession, REFRESH_OK, REFRESH_UNAVAILABLE } from '../utils/sessionRefresh.js';
+import { API_BASE_URL } from './baseUrl.js';
 
 // Backend API base URL
-export const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+export { API_BASE_URL };
 
 export const authHeaders = (extra = {}) => {
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('access_token') : null;
@@ -15,21 +17,31 @@ export const authHeaders = (extra = {}) => {
   };
 };
 
+function endSessionAsExpired() {
+  if (typeof window === 'undefined') return;
+  // Same clean-up as signing out, so the next person on this browser does not
+  // inherit search results or selections.
+  clearSession();
+  if (!window.location.pathname.startsWith('/login')) {
+    window.location.href = '/login?expired=1';
+  }
+}
+
 export const authenticatedFetch = async (url, options = {}) => {
   const finalUrl = (typeof url === 'string' && url.startsWith('/')) ? `${API_BASE_URL}${url}` : url;
-  const response = await fetch(finalUrl, {
-    ...options,
-    headers: authHeaders(options.headers || {}),
-  });
+  // Headers are rebuilt per attempt so a retry carries the refreshed token.
+  const send = () => fetch(finalUrl, { ...options, headers: authHeaders(options.headers || {}) });
 
-  if (response.status === 401 && typeof window !== 'undefined') {
-    // Same clean-up as signing out, so the next person on this browser does not
-    // inherit search results or selections.
-    clearSession();
-    if (!window.location.pathname.startsWith('/login')) {
-      window.location.href = '/login?expired=1';
-    }
+  let response = await send();
+
+  if (response.status === 401) {
+    const outcome = await refreshSession();
+    if (outcome === REFRESH_OK) response = await send();
+    // Offline or a server error while refreshing says nothing about the session: keep it.
+    if (response.status === 401 && outcome !== REFRESH_UNAVAILABLE) endSessionAsExpired();
   }
+
+  if (response.status === 429) announceRateLimited(response.headers);
 
   return response;
 };

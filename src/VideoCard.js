@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { API_BASE_URL } from './config/api.js';
+import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import './VideoCard.css';
 
 const clock = (seconds) => {
@@ -42,12 +42,9 @@ const VideoCard = ({ video, videosList, isSelected = false, onToggleSelectForMer
   const saveToHistory = async (type) => {
     if (!username || !videoId) return;
     try {
-      await fetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
+      await authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user-history`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('access_token') || ''}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, type, title, videoId, timestamp: new Date().toISOString() }),
       });
     } catch (_) {}
