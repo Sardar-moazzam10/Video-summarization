@@ -27,6 +27,7 @@ import time
 from typing import Optional
 
 from .core.config import get_settings
+from .core.client_ip import resolve_client_ip
 from .core.security import verify_token
 from .core.database import close_database
 from .core.redis_queue import init_redis_pool, close_redis_pool
@@ -178,6 +179,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],  # lets the frontend say how long to wait
 )
 
 
@@ -234,14 +236,16 @@ def general_rate_limit_key(authorization: Optional[str], client_ip: str) -> str:
     return client_ip
 
 
-def _rate_limited_response(request: Request, message: str) -> JSONResponse:
+def _rate_limited_response(request: Request, message: str, retry_after: int = 60) -> JSONResponse:
     origin = request.headers.get("origin", "*")
     return JSONResponse(
         status_code=429,
-        content={"detail": message},
+        content={"detail": message, "retry_after": retry_after},
         headers={
             "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Credentials": "true",
+            "Access-Control-Expose-Headers": "Retry-After",
+            "Retry-After": str(retry_after),
         },
     )
 
@@ -251,7 +255,11 @@ def _rate_limited_response(request: Request, message: str) -> JSONResponse:
 async def rate_limit_middleware(request: Request, call_next):
     """Per-IP, in-memory sliding window (process-local: resets on restart and is
     not shared across instances; see the Redis note in the launch checklist)."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = resolve_client_ip(
+        request.client.host if request.client else None,
+        request.headers.get("x-forwarded-for"),
+        settings.TRUSTED_PROXY_IPS,
+    )
     current_time = time.time()
     window_start = current_time - 60  # 1 minute window
 
@@ -267,7 +275,8 @@ async def rate_limit_middleware(request: Request, call_next):
         hits = [t for t in rate_limit_store.get(key, []) if t > window_start]
         if len(hits) >= limit:
             rate_limit_store[key] = hits
-            return _rate_limited_response(request, message)
+            retry_after = max(1, int(hits[0] + 60 - current_time) + 1)
+            return _rate_limited_response(request, message, retry_after)
         hits.append(current_time)
         rate_limit_store[key] = hits
 

@@ -24,6 +24,7 @@ Why original audio?
 from .source_media_policy import SOURCE_VIDEO_FORMAT, SOURCE_AUDIO_OPTIONS
 from .acquisition_service import append_event
 import os
+from ..core.config import cookies_look_expired, youtube_cookies_path
 import sys
 import shutil
 import importlib.util
@@ -324,10 +325,7 @@ class VideoService:
 
         url = f"https://www.youtube.com/watch?v={video_id}"
         output_template = os.path.join(work_dir, f"{video_id}.%(ext)s")
-        cookies_file = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-            "cookies.txt"
-        )
+        cookies_file = youtube_cookies_path()
 
         cmd = [
             *YTDLP_CMD,
@@ -391,6 +389,8 @@ class VideoService:
             )
             err = (e.stderr or b"").decode(errors="replace")[-400:] if e.stderr else ""
             print(f"[Video] yt-dlp failed for {video_id}: {err}")
+            if cookies_look_expired(err):
+                print(f"[Video] WARNING: YouTube cookies look expired or missing ({cookies_file}); refresh cookies.txt")
             return None
 
         for fname in os.listdir(work_dir):

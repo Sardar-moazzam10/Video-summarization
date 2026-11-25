@@ -43,3 +43,18 @@ def test_refresh_tokens_do_not_earn_a_user_bucket():
 def test_sign_in_attempts_stay_on_the_per_ip_bucket():
     assert is_auth_rate_limited("/api/v1/auth/login", "POST")
     assert not is_auth_rate_limited("/api/v1/auth/user-history", "POST")
+
+
+def test_rate_limited_response_tells_the_client_how_long_to_wait(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import main
+
+    monkeypatch.setattr(main.settings, "RATE_LIMIT_PER_MINUTE", 1)
+    main.rate_limit_store.clear()
+    client = TestClient(main.app)
+    client.get("/api/v1/auth/users")
+    r = client.get("/api/v1/auth/users")
+    main.rate_limit_store.clear()
+    assert r.status_code == 429
+    assert 1 <= int(r.headers["retry-after"]) <= 61
+    assert r.json()["retry_after"] == int(r.headers["retry-after"])

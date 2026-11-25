@@ -19,6 +19,7 @@ from .source_media_policy import SOURCE_AUDIO_FORMAT, SOURCE_AUDIO_OPTIONS
 import asyncio
 import re
 import os
+from ..core.config import youtube_cookies_path
 import sys
 import json
 import shutil
@@ -334,7 +335,7 @@ class TranscriptService:
 
     def __init__(self, db):
         self.transcripts = db["transcripts"]
-        self.cookie_path = os.path.abspath("cookies.txt")
+        self.cookie_path = youtube_cookies_path()
         self._whisper_model = None
         self._whisper_lock = threading.Lock()
 
