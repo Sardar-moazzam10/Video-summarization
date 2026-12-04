@@ -87,9 +87,13 @@ def _safe_text(text: str) -> str:
 
 
 def _mcell(pdf, text: str, h: float = 6) -> None:
-    """multi_cell helper that resets x to left margin first (prevents zero-width crash)."""
+    """A full-width paragraph that starts and ends at the left margin.
+
+    fpdf2's multi_cell leaves the cursor at the right edge by default; the next
+    plain cell (a chapter title) then printed squeezed against that edge.
+    """
     pdf.set_x(pdf.l_margin)
-    pdf.multi_cell(0, h, _safe_text(text))
+    pdf.multi_cell(0, h, _safe_text(text), new_x="LMARGIN", new_y="NEXT")
 
 
 def generate_pdf(summary: str, rich_output: Optional[dict] = None, content_type: str = "explanatory") -> bytes:
