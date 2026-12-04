@@ -456,6 +456,31 @@ async def _freeze_job_rights(job: MergeJob, jobs_collection) -> dict:
 # ENDPOINTS
 # =====================================================
 
+def _source_limit(summary_scope: Optional[str] = None) -> int:
+    """Videos one summary may combine. With no scope: the larger of the two, for
+    probes that run before the summary type is known."""
+    if summary_scope == "keyword":
+        return settings.MAX_SOURCES_KEYWORD
+    if summary_scope == "overall":
+        return settings.MAX_SOURCES_OVERALL
+    return max(settings.MAX_SOURCES_OVERALL, settings.MAX_SOURCES_KEYWORD)
+
+
+def _enforce_source_limit(count: int, summary_scope: Optional[str] = None) -> None:
+    limit = _source_limit(summary_scope)
+    if count > limit:
+        raise HTTPException(400, f"Maximum {limit} videos allowed")
+
+
+# Public on purpose: two non-sensitive numbers the landing page also shows.
+@router.get("/limits")
+async def get_source_limits():
+    return {
+        "overall": settings.MAX_SOURCES_OVERALL,
+        "keyword": settings.MAX_SOURCES_KEYWORD,
+    }
+
+
 @router.get("/profiles")
 async def get_duration_profiles(_user: dict = Depends(get_current_user)):
     """
@@ -538,8 +563,7 @@ async def get_video_durations(
     if not raw_ids:
         raise HTTPException(400, "At least one video_id is required")
     unique_ids = list(dict.fromkeys(raw_ids))
-    if len(unique_ids) > MAX_SOURCE_VIDEOS:
-        raise HTTPException(400, f"Maximum {MAX_SOURCE_VIDEOS} videos allowed")
+    _enforce_source_limit(len(unique_ids))
 
     # Combined, because _allocate_budgets splits the reel across every source
     # in proportion to its length — the material available is the pool, not
@@ -593,15 +617,18 @@ async def create_merge_job(
     The job will be processed in the background.
     Use GET /merge/{job_id} to check status.
     """
-    # MergeJobCreate already enforces 1..MAX_SOURCE_VIDEOS ids (422 otherwise);
-    # deduplication can only shrink the list, so only the lower bound remains.
-    # Deduplicate video IDs.
+    # MergeJobCreate caps ids at the MAX_SOURCE_VIDEOS ceiling (422); the
+    # configured per-type limit is checked after deduplication, before any probe.
     clean_ids = list(dict.fromkeys(
         video_id for value in request.video_ids
         if (video_id := extract_video_id(value))
     ))
     if len(clean_ids) < 1:
         raise HTTPException(400, "At least 1 valid video required")
+    _enforce_source_limit(
+        len(clean_ids),
+        _resolve_intent_contract(request, source_count=len(clean_ids))["summary_scope"],
+    )
     # extract_video_id passes unrecognised text through untouched; reject it here
     # instead of spending a yt-dlp probe (~17s) to learn it is not a video.
     malformed = [v for v in clean_ids if not _BARE_ID_PATTERN.match(v)]
@@ -813,6 +840,7 @@ async def preflight_merge_sources_post(
     Transcript-availability preflight check before merge creation.
     Identifies fast-ready vs slow-recovery vs unavailable sources.
     """
+    _enforce_source_limit(len(request.video_ids))
     from ..services.transcript_service import get_transcript_service
     service = await get_transcript_service()
     results = await service.preflight_sources(request.video_ids, per_source_timeout=request.per_source_timeout)
@@ -840,8 +868,7 @@ async def preflight_merge_sources_get(
     current_user: dict = Depends(get_current_user_optional),
 ):
     """GET version of preflight for easy querying."""
-    if len(video_ids) > MAX_SOURCE_VIDEOS:
-        raise HTTPException(400, f"Maximum {MAX_SOURCE_VIDEOS} videos allowed")
+    _enforce_source_limit(len(video_ids))
     from ..services.transcript_service import get_transcript_service
     service = await get_transcript_service()
     results = await service.preflight_sources(video_ids, per_source_timeout=per_source_timeout)

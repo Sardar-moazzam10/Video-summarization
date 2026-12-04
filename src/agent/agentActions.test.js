@@ -36,9 +36,9 @@ test('several videos are preflighted and unavailable ones block the job', async 
   expect(authenticatedFetch).toHaveBeenCalledTimes(1);
 });
 
-test('more than five videos never reaches the network', async () => {
-  const out = await startSummary({ mode: 'title', term: 'x', videoIds: ['1', '2', '3', '4', '5', '6'], minutes: 10 });
-  expect(out.error).toMatch(/between 1 and 5/);
+test('more videos than the limit (3) never reaches the network', async () => {
+  const out = await startSummary({ mode: 'title', term: 'x', videoIds: ['1', '2', '3', '4'], minutes: 10 });
+  expect(out.error).toMatch(/between 1 and 3/);
   expect(authenticatedFetch).not.toHaveBeenCalled();
 });
 

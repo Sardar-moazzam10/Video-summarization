@@ -4,7 +4,7 @@
 import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
 import { fetchVideos } from '../youtubeApi.js';
 import { extractErrorMessage } from '../utils/apiError.js';
-import { MAX_SOURCE_VIDEOS } from '../utils/sourceSelection.js';
+import { getSourceLimit } from '../utils/sourceSelection.js';
 import { buildMergeRequest } from '../SearchPage.js';
 import { buildKeywordMergeRequest } from '../SearchByKeywordsPage.js';
 
@@ -70,8 +70,9 @@ const failureMessage = (err) => {
 
 /** @returns {Promise<{ jobId: string } | { error: string }>} */
 export async function startSummary({ mode, term, videoIds, minutes }) {
-  if (!videoIds.length || videoIds.length > MAX_SOURCE_VIDEOS) {
-    return { error: `Pick between 1 and ${MAX_SOURCE_VIDEOS} videos.` };
+  const limit = getSourceLimit(mode === 'keywords' ? 'keyword' : 'overall');
+  if (!videoIds.length || videoIds.length > limit) {
+    return { error: `Pick between 1 and ${limit} videos.` };
   }
   try {
     // Several sources: ask the backend which ones can be fetched before queueing any work.

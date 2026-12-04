@@ -84,17 +84,17 @@ test('empty result and failed fetch each show a message', async () => {
   expect(await screen.findByText(/Failed to fetch videos/)).toBeInTheDocument();
 });
 
-test('selection is capped at 5 sources and a toast explains why', async () => {
+test('selection is capped at the overall limit (3) and a toast explains why', async () => {
   renderPage();
   userEvent.click(screen.getByRole('button', { name: /Science/ }));
   await screen.findByText('pick v1');
-  for (let i = 1; i <= 5; i += 1) {
+  for (let i = 1; i <= 3; i += 1) {
     userEvent.click(screen.getByText(`pick v${i}`));
     await screen.findByText(`selected v${i}`);
   }
-  userEvent.click(screen.getByText('pick v6'));
-  await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('5'));
-  expect(await screen.findByText(/up to 5 videos/)).toBeInTheDocument();
+  userEvent.click(screen.getByText('pick v4'));
+  await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('3'));
+  expect(await screen.findByText(/up to 3 videos/)).toBeInTheDocument();
 });
 
 test('merge posts the selected ids with the chosen duration and opens the player', async () => {
@@ -109,7 +109,7 @@ test('merge posts the selected ids with the chosen duration and opens the player
   userEvent.click(screen.getByText('do-merge'));
 
   expect(await screen.findByText('player page')).toBeInTheDocument();
-  const [url, init] = global.fetch.mock.calls[0];
+  const [url, init] = global.fetch.mock.calls.find(([u]) => /\/api\/v1\/merge$/.test(u));
   expect(url).toMatch(/\/api\/v1\/merge$/);
   expect(init.headers.Authorization).toBe('Bearer tok');
   expect(JSON.parse(init.body)).toEqual({

@@ -134,9 +134,9 @@ class ConceptInfo(BaseModel):
     source: str = "llm"
 
 
-# Users are promised "Pick 1-5 sources to combine". Every endpoint that takes a
-# list of source videos enforces this; src/utils/sourceSelection.js mirrors it
-# (backend/tests/test_source_limit.py keeps the two in step).
+# Hard ceiling for any request. The limit users actually get is lower and set per
+# summary type in settings (MAX_SOURCES_OVERALL / MAX_SOURCES_KEYWORD); the
+# frontend reads it from GET /api/v1/merge/limits.
 MAX_SOURCE_VIDEOS = 5
 
 

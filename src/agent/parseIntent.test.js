@@ -27,7 +27,7 @@ describe('parseIntent', () => {
   test('summarize picks and minutes', () => {
     expect(parseIntent('summarize 1 and 3 in 15 min', ctx)).toEqual({ type: 'summarize', picks: [1, 3], minutes: 15 });
     expect(parseIntent('summarise the first two', ctx)).toEqual({ type: 'summarize', picks: [1, 2], minutes: null });
-    expect(parseIntent('give me a summary of all', ctx)).toMatchObject({ type: 'summarize', picks: [1, 2, 3, 4, 5] });
+    expect(parseIntent('give me a summary of all', { ...ctx, maxSources: 5 })).toMatchObject({ type: 'summarize', picks: [1, 2, 3, 4, 5] });
   });
 
   test('minutes are not mistaken for a video number', () => {
@@ -161,10 +161,10 @@ describe('review findings', () => {
     expect(parseIntent('get me videos about sleep')).toEqual({ type: 'search', query: 'sleep' });
   });
 
-  test('"summarize all" with more than five results says which to pick', () => {
-    const out = parseIntent('summarize all', { resultCount: 8 });
+  test('"summarize all" with more results than the limit says which to pick', () => {
+    const out = parseIntent('summarize all', { resultCount: 8, maxSources: 3 });
     expect(out.type).toBe('clarify');
-    expect(out.message).toMatch(/8 results.*up to 5/);
+    expect(out.message).toMatch(/8 results.*up to 3/);
   });
 
   test('a one-letter question is not sent', () => {

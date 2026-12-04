@@ -9,7 +9,7 @@ import { extractErrorMessage } from './utils/apiError.js';
 import './VideoCard.css';
 import RightsBadge from './components/rights/RightsBadge.jsx';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
-import { SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
+import { capSources, getSourceLimit, sourceLimitMessage, toggleSource, useSourceLimit } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import PageGuide from './components/ui/PageGuide.jsx';
 import RecentWork from './components/ui/RecentWork.jsx';
@@ -51,6 +51,7 @@ export const buildKeywordMergeRequest = (videoIds, durationMinutes, term) => {
 const RECENT_TYPES = ['merge'];
 
 const SearchByKeywordsPage = () => {
+  const maxSources = useSourceLimit('keyword');
   const [keyword, setKeyword] = useState('');
   const [results, setResults] = useState([]);
   const [expandedSummaries, setExpandedSummaries] = useState({});
@@ -58,7 +59,7 @@ const SearchByKeywordsPage = () => {
   const [selectedVideos, setSelectedVideos] = useState(() => {
     try {
       const saved = sessionStorage.getItem('keywordSelectedVideos');
-      return saved ? capSources(JSON.parse(saved)) : [];
+      return saved ? capSources(JSON.parse(saved), getSourceLimit('keyword')) : [];
     } catch {
       return [];
     }
@@ -280,8 +281,8 @@ const SearchByKeywordsPage = () => {
   };
 
   const toggleSelect = (videoId) => {
-    const { selection, blocked } = toggleSource(selectedVideos, videoId);
-    if (blocked) showToast(SOURCE_LIMIT_MESSAGE, 'info');
+    const { selection, blocked } = toggleSource(selectedVideos, videoId, maxSources);
+    if (blocked) showToast(sourceLimitMessage(maxSources), 'info');
     else setSelectedVideos(selection);
   };
 
@@ -653,6 +654,7 @@ const SearchByKeywordsPage = () => {
         
         {/* Using MultiSelectBar instead of custom bottom bar */}
         <MultiSelectBar
+          sourceScope="keyword"
           selectedVideos={results
             .filter((r) => selectedVideos.includes(getVideoId(r.video)))
             .map((r) => {

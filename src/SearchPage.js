@@ -10,7 +10,7 @@ import './Background.css';
 import './search-page.css';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { extractErrorMessage } from './utils/apiError.js';
-import { MAX_SOURCE_VIDEOS, SOURCE_LIMIT_MESSAGE, capSources, toggleSource } from './utils/sourceSelection.js';
+import { capSources, getSourceLimit, sourceLimitMessage, toggleSource, useSourceLimit } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import { clearSession } from './utils/session.js';
 import RecentWork from './components/ui/RecentWork.jsx';
@@ -40,12 +40,13 @@ const RECENT_TYPES = ['merge'];
 const NO_TYPES = [];
 
 const SearchPage = () => {
+  const maxSources = useSourceLimit('overall');
   const [videos, setVideos] = useState([]);
   const [noResults, setNoResults] = useState(false);
   const [selectedForMerge, setSelectedForMerge] = useState(() => {
     try {
       const saved = sessionStorage.getItem('selectedForMerge');
-      return saved ? capSources(JSON.parse(saved)) : [];
+      return saved ? capSources(JSON.parse(saved), getSourceLimit('overall')) : [];
     } catch {
       return [];
     }
@@ -150,8 +151,8 @@ const SearchPage = () => {
   };
 
   const handleToggleSelectForMerge = (videoId) => {
-    const { selection, blocked } = toggleSource(selectedForMerge, videoId);
-    if (blocked) showToast(SOURCE_LIMIT_MESSAGE, 'info');
+    const { selection, blocked } = toggleSource(selectedForMerge, videoId, maxSources);
+    if (blocked) showToast(sourceLimitMessage(maxSources), 'info');
     else setSelectedForMerge(selection);
   };
 
@@ -279,7 +280,7 @@ const SearchPage = () => {
         <span className="vf-kw-pill"><b />AI video search</span>
         <h1>Search &amp; Summarize</h1>
         <p className="vf-kw-sub">
-          Find YouTube videos, select up to 5 sources, and get one AI-powered summary.
+          Find YouTube videos, select up to {maxSources} sources, and get one AI-powered summary.
         </p>
 
         <SearchBar initialQuery={searchQuery} busy={isSearching} onSearch={(q) => handleSearch(q, licenseFilter)} onClear={clearSearch} />
@@ -371,7 +372,7 @@ const SearchPage = () => {
             {/* Results count */}
             <motion.div className="vf-sr-count mx-auto mb-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
-                {videos.length} video{videos.length !== 1 ? 's' : ''} found · select up to {MAX_SOURCE_VIDEOS} to summarize
+                {videos.length} video{videos.length !== 1 ? 's' : ''} found · select up to {maxSources} to summarize
               </p>
             </motion.div>
 
@@ -395,7 +396,7 @@ const SearchPage = () => {
               fallback={recommended && recommended.items.length === 0 ? (
                 <ol className="vf-sr-steps" aria-label="How it works">
                   <li><i>1</i><div><b>Search a topic or title</b><span>Type any YouTube video title or subject, for example “Andrew Huberman sleep”.</span></div></li>
-                  <li><i>2</i><div><b>Select your videos</b><span>Click a result card to add it to your selection, up to 5 sources.</span></div></li>
+                  <li><i>2</i><div><b>Select your videos</b><span>Click a result card to add it to your selection, up to {maxSources} sources.</span></div></li>
                   <li><i>3</i><div><b>Generate the summary</b><span>Get chapters, key takeaways and a highlight reel in the original voices.</span></div></li>
                 </ol>
               ) : null}

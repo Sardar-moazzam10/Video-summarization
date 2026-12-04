@@ -18,7 +18,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DurationSelector from './DurationSelector';
 import { API, authenticatedFetch } from '../../config/api';
-import { MAX_SOURCE_VIDEOS } from '../../utils/sourceSelection';
+import { useSourceLimit } from '../../utils/sourceSelection';
 
 const getVideoId = (v) => {
   if (!v) return '';
@@ -35,7 +35,10 @@ const MultiSelectBar = ({
   onClear,
   onMerge,
   isLoading = false,
+  // Which per-type video limit applies: 'overall' or 'keyword'.
+  sourceScope = 'overall',
 }) => {
+  const maxSources = useSourceLimit(sourceScope);
   const [duration, setDuration] = useState(10);
   const [showDurationPicker, setShowDurationPicker] = useState(false);
   const [validationStatus, setValidationStatus] = useState('idle'); // 'idle' | 'validating' | 'valid' | 'too_short' | 'verification_failed'
@@ -339,7 +342,7 @@ const MultiSelectBar = ({
                       <div className="hidden sm:block">
                         <p className="text-white font-medium">
                           {count === 1 ? '1 video' : `${count} videos`}
-                          <span className="text-dark-400 text-xs font-normal"> of {MAX_SOURCE_VIDEOS} max</span>
+                          <span className="text-dark-400 text-xs font-normal"> of {maxSources} max</span>
                         </p>
                         <p className="text-dark-400 text-xs">
                           {combinedDurationLabel ? combinedDurationLabel : 'selected'}

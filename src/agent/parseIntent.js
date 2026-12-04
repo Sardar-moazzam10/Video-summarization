@@ -1,6 +1,6 @@
 // Turns a chat message into one of a few fixed actions. Plain rules, no model: the same
 // text always gives the same result, and the caller still validates before anything runs.
-import { MAX_SOURCE_VIDEOS } from '../utils/sourceSelection.js';
+import { getSourceLimit } from '../utils/sourceSelection.js';
 
 export const DURATIONS = [5, 10, 15, 20, 30];
 
@@ -79,7 +79,7 @@ function askIntent(text, hasJob) {
  *   summary page is open (the only place a question about a video can be answered)
  * @returns {{ type: 'search'|'keywords'|'summarize'|'reel'|'ask'|'help'|'clarify'|'unknown', ... }}
  */
-export function parseIntent(message, { resultCount = 0, hasJob = false } = {}) {
+export function parseIntent(message, { resultCount = 0, hasJob = false, maxSources = getSourceLimit() } = {}) {
   const text = clean(String(message || ''));
   if (!text) return { type: 'clarify', message: 'Type what you want to do, for example “search neural networks”.' };
   const lower = text.toLowerCase();
@@ -121,8 +121,8 @@ export function parseIntent(message, { resultCount = 0, hasJob = false } = {}) {
     if (!picked) return { type: 'clarify', message: `Which video? Say a number from the list, like “${kind === 'reel' ? 'make a reel from' : 'summarize'} 2”.` };
     if (picked.error) return { type: 'clarify', message: picked.error };
     if (kind === 'reel' && picked.picks.length > 1) return { type: 'clarify', message: 'A reel comes from one video. Which one?' };
-    if (picked.picks.length > MAX_SOURCE_VIDEOS) {
-      return { type: 'clarify', message: `There are ${resultCount} results and I can combine up to ${MAX_SOURCE_VIDEOS}. Say which ones, for example “summarize 1, 2 and 3”.` };
+    if (picked.picks.length > maxSources) {
+      return { type: 'clarify', message: `There are ${resultCount} results and I can combine up to ${maxSources}. Say which ones, for example “summarize 1, 2 and 3”.` };
     }
     return { type: kind, picks: picked.picks, minutes };
   }

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useMatch } from 'react-router-dom';
 
 import { currentUser } from './utils/session.js';
+import { getSourceLimit } from './utils/sourceSelection.js';
 import { parseIntent, readPicks, DURATIONS } from './agent/parseIntent.js';
 import { searchVideos, startSummary, startReel, askVideo, REEL_SUMMARY_MINUTES } from './agent/agentActions.js';
 import './AssistantWidget.css';
@@ -33,7 +34,7 @@ export const KNOWLEDGE_BASE = {
   // ── GETTING STARTED ───────────────────────────────
   "How do I get started?": {
     answer:
-      "Here is the step-by-step flow:\n\n**1. Create an account** → go to /signup and fill in name, email, username and password\n**2. Verify your email** → enter the 6-digit code at /verify-code\n**3. Log in** → you land on the Search page\n**4. Find videos** → use **Search**, **Keyword search** or **Discover** in the sidebar\n**5. Select 1–5 videos** → click a video card to select it\n**6. Choose a length** → 5, 10, 15, 20 or 30 minutes\n**7. Click Summarize** → progress is shown live\n**8. Get results** → summary, key points, chapters, quotes, highlight video and Ask the video",
+      "Here is the step-by-step flow:\n\n**1. Create an account** → go to /signup and fill in name, email, username and password\n**2. Verify your email** → enter the 6-digit code at /verify-code\n**3. Log in** → you land on the Search page\n**4. Find videos** → use **Search**, **Keyword search** or **Discover** in the sidebar\n**5. Select your videos** → click a video card to select it; the selection bar shows how many you can combine\n**6. Choose a length** → 5, 10, 15, 20 or 30 minutes\n**7. Click Summarize** → progress is shown live\n**8. Get results** → summary, key points, chapters, quotes, highlight video and Ask the video",
     followUps: [
       "How do I find videos?",
       "What output durations are available?",
@@ -44,7 +45,7 @@ export const KNOWLEDGE_BASE = {
   // ── FINDING VIDEOS ────────────────────────────────
   "How do I find videos?": {
     answer:
-      "There are three ways to find videos, all in the sidebar:\n\n**Search** — type a title or topic, for example \"Lex Fridman podcast AI\", and click a card to select it.\n\n**Keyword search** — enter keywords and the summary is focused on them.\n\n**Discover** — browse recommended videos and topics.\n\nAll of them lead to the same step: pick 1–5 videos, choose a length, click Summarize.",
+      "There are three ways to find videos, all in the sidebar:\n\n**Search** — type a title or topic, for example \"Lex Fridman podcast AI\", and click a card to select it.\n\n**Keyword search** — enter keywords and the summary is focused on them.\n\n**Discover** — browse recommended videos and topics.\n\nAll of them lead to the same step: pick your videos, choose a length, click Summarize.",
     followUps: [
       "What output durations are available?",
       "When should I select multiple videos?",
@@ -54,7 +55,7 @@ export const KNOWLEDGE_BASE = {
 
   "When should I select multiple videos?": {
     answer:
-      "Select multiple videos when:\n\n• You found 3–4 podcasts on the same topic and want **one unified summary** instead of watching all of them\n• You want to **compare two speakers' perspectives** — the fusion engine merges and deduplicates their content\n• A series has multiple parts — summarize all parts together\n• You want a **topic overview** from several sources at once\n\nVidFusion can combine up to 5 videos at once. The fusion engine identifies overlapping topics and builds a single coherent narrative.",
+      "Select multiple videos when:\n\n• You found 3–4 podcasts on the same topic and want **one unified summary** instead of watching all of them\n• You want to **compare two speakers' perspectives** — the fusion engine merges and deduplicates their content\n• A series has multiple parts — summarize all parts together\n• You want a **topic overview** from several sources at once\n\nVidFusion can combine several videos at once; the selection bar shows the limit. The fusion engine identifies overlapping topics and builds a single coherent narrative.",
     followUps: [
       "What output durations are available?",
       "How does the processing work?",
@@ -422,7 +423,11 @@ const AssistantWidget = () => {
     setInput('');
     say({ role: 'user', text });
 
-    const intent = parseIntent(text, { resultCount: results?.items.length || 0, hasJob: Boolean(jobId) });
+    const intent = parseIntent(text, {
+      resultCount: results?.items.length || 0,
+      hasJob: Boolean(jobId),
+      maxSources: getSourceLimit(results?.mode === 'keywords' ? 'keyword' : 'overall'),
+    });
     if (intent.type === 'search') await runSearch('title', intent.query);
     else if (intent.type === 'keywords') await runSearch('keywords', intent.query);
     else if (intent.type === 'summarize' || intent.type === 'reel') propose(intent);

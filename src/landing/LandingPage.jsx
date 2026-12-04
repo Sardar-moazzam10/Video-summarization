@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MAX_SOURCE_VIDEOS } from '../utils/sourceSelection.js';
+import { getSourceLimit, useSourceLimit } from '../utils/sourceSelection.js';
 import { currentUser } from '../utils/session.js';
 import './landing.css';
+
+// The larger of the two per-type limits: the most any summary can combine.
+const maxSources = () => Math.max(getSourceLimit('overall'), getSourceLimit('keyword'));
 
 // Where a signed-in user's "Dashboard" button goes.
 const DASHBOARD_PATH = '/search-by-title';
@@ -60,8 +63,8 @@ const CHAPTERS = [
   ['Mysterious Black Box', "Machine learning isn't a mysterious black box. It's data, algorithms and trial and error."],
 ];
 
-const FAQ = [
-  ['Which videos can I use?', `Any public YouTube video, 1–${MAX_SOURCE_VIDEOS} per summary. The licence is shown on every video before you create.`],
+const faq = () => [
+  ['Which videos can I use?', `Any public YouTube video, 1–${maxSources()} per summary. The licence is shown on every video before you create.`],
   ['Can I trust the summaries?', 'Summaries are checked against the transcript, so names, facts and quotes come from what was actually said.'],
   ['What if a video has no captions?', 'The transcript is recovered from the audio, including non-English speech.'],
   ['Can I publish what I create?', 'Everything starts as a private preview. Export and publishing unlock only when the source rights allow it.'],
@@ -202,7 +205,7 @@ function Hero({ cta }) {
   }, []);
   const minutes = SUMMARY_MINUTES[saveIdx];
   const saved = 120 - minutes;
-  const stats = [[`1–${MAX_SOURCE_VIDEOS}`, 'Videos per summary'], ['5–30m', 'Summary length'], ['Real', 'Speaker audio'], ['Cited', 'From the transcript']];
+  const stats = [[`1–${maxSources()}`, 'Videos per summary'], ['5–30m', 'Summary length'], ['Real', 'Speaker audio'], ['Cited', 'From the transcript']];
   const tile = (i) => cx('t', step > i && 'on');
   return (
     <div className={cx('wrap')}>
@@ -311,7 +314,7 @@ function Features({ go }) {
     {
       ac: '71,139,224', tag: 'Most Popular', title: 'Search by Title',
       text: 'Find any YouTube video by exact title. Select multiple sources and distill hours of content into one sharp AI brief.',
-      bullets: [`Pick 1–${MAX_SOURCE_VIDEOS} sources`, 'Licence shown before you create'],
+      bullets: [`Pick 1–${maxSources()} sources`, 'Licence shown before you create'],
       cta: 'Search now', path: '/search-by-title',
       visual: (
         <>
@@ -508,7 +511,7 @@ function Outputs() {
 
 function HowItWorks() {
   const steps = [
-    { ac: '71,139,224', n: '1', ic: 'search', title: 'Search & Select', text: `Find YouTube videos by title or keyword. Pick 1–${MAX_SOURCE_VIDEOS} sources to combine.`,
+    { ac: '71,139,224', n: '1', ic: 'search', title: 'Search & Select', text: `Find YouTube videos by title or keyword. Pick 1–${maxSources()} sources to combine.`,
       visual: <div className={cx('grid', 'g2')} style={{ gap: 8 }}><img src={img('search-2.jpg')} alt="" loading="lazy" style={{ borderRadius: 8 }} /><img src={img('search-3.jpg')} alt="" loading="lazy" style={{ borderRadius: 8 }} /></div> },
     { ac: '139,92,246', n: '2', ic: 'layers', title: 'AI Fusion', text: 'Semantic analysis groups related topics, removes duplicates, and weaves a unified narrative.',
       visual: (
@@ -551,7 +554,7 @@ function Faq() {
         <h2>Good questions</h2>
       </div>
       <div className={cx('faq', 'rv')}>
-        {FAQ.map(([q, a], i) => (
+        {faq().map(([q, a], i) => (
           <div key={q} className={cx('faqi', open === i && 'open')}>
             <button type="button" aria-expanded={open === i} aria-controls={`lp-a${i}`} onClick={() => setOpen(open === i ? -1 : i)}>
               {q}<Icon n="chevd" />
@@ -608,6 +611,9 @@ function Footer({ go }) {
 }
 
 export default function LandingPage() {
+  // Subscribing re-renders the page when the backend's limits arrive.
+  useSourceLimit('overall');
+  useSourceLimit('keyword');
   const navigate = useNavigate();
   // A stored user only counts while its token is valid; otherwise this is a visitor.
   const loggedIn = Boolean(currentUser());

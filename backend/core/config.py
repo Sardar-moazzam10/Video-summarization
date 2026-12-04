@@ -175,6 +175,11 @@ class Settings(BaseSettings):
     MAX_ACTIVE_JOBS_PER_USER: int = Field(default=3, ge=1)
     # Merge jobs the API process may run itself when no ARQ worker is alive.
     MAX_INPROCESS_MERGE_JOBS: int = Field(default=1, ge=1)
+    # Videos one summary may combine. "Overall" covers title search, Discover and the
+    # assistant; "keyword" covers keyword search. Capped at 5 (MAX_SOURCE_VIDEOS):
+    # the multi-source selector's per-source share is tuned for at most five.
+    MAX_SOURCES_OVERALL: int = Field(default=3, ge=1, le=5)
+    MAX_SOURCES_KEYWORD: int = Field(default=3, ge=1, le=5)
 
     # =====================================================
     # SEMANTIC SEGMENT SELECTION

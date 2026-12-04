@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { fetchVideos } from './youtubeApi.js';
 import VideoList from './VideoList.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
-import { SOURCE_LIMIT_MESSAGE, toggleSource } from './utils/sourceSelection.js';
+import { sourceLimitMessage, toggleSource, useSourceLimit } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import PageGuide from './components/ui/PageGuide.jsx';
 import RecentWork from './components/ui/RecentWork.jsx';
@@ -53,6 +53,7 @@ const SuggestedPodcastsPage = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const location = useLocation();
+  const maxSources = useSourceLimit('overall');
 
   // Kept for the tab, so leaving Discover and coming back does not throw away the results or the selection.
   const [selectedTopic, setSelectedTopic] = useSessionState('discover:topic', '');
@@ -91,8 +92,8 @@ const SuggestedPodcastsPage = () => {
   }, [location.state?.topic, handleTopicClick]);
 
   const handleToggleSelect = (videoId) => {
-    const { selection, blocked } = toggleSource(selectedForMerge, videoId);
-    if (blocked) showToast(SOURCE_LIMIT_MESSAGE, 'info');
+    const { selection, blocked } = toggleSource(selectedForMerge, videoId, maxSources);
+    if (blocked) showToast(sourceLimitMessage(maxSources), 'info');
     else setSelectedForMerge(selection);
   };
 
@@ -229,7 +230,7 @@ const SuggestedPodcastsPage = () => {
             id="discover"
             steps={[
               { icon: 'compass', title: 'Pick a topic', text: 'Choose one of the topic tiles, or search any subject that is not listed.' },
-              { icon: 'grid', title: 'Select your videos', text: 'Click result cards to add them to your selection, up to 5 sources.' },
+              { icon: 'grid', title: 'Select your videos', text: `Click result cards to add them to your selection, up to ${maxSources} sources.` },
               { icon: 'film', title: 'Generate the summary', text: 'Get one summary across all selected videos, with chapters and key takeaways.' },
             ]}
             outcome="one summary that combines the best of several videos on the same topic."
@@ -263,7 +264,7 @@ const SuggestedPodcastsPage = () => {
           <>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
-                {videos.length} videos for <strong style={{ color: 'rgba(255,255,255,0.85)' }}>{selectedTopic}</strong> · select up to 5 to summarize
+                {videos.length} videos for <strong style={{ color: 'rgba(255,255,255,0.85)' }}>{selectedTopic}</strong> · select up to {maxSources} to summarize
               </p>
             </div>
           <VideoList
