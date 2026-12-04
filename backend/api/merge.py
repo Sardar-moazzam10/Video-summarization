@@ -834,7 +834,7 @@ class PreflightRequest(BaseModel):
 @router.post("/preflight")
 async def preflight_merge_sources_post(
     request: PreflightRequest,
-    current_user: dict = Depends(get_current_user_optional),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Transcript-availability preflight check before merge creation.
@@ -865,7 +865,7 @@ async def preflight_merge_sources_post(
 async def preflight_merge_sources_get(
     video_ids: List[str] = Query(..., description="List of YouTube video IDs or URLs"),
     per_source_timeout: float = Query(20.0, description="Per-source preflight timeout in seconds"),
-    current_user: dict = Depends(get_current_user_optional),
+    current_user: dict = Depends(get_current_user),
 ):
     """GET version of preflight for easy querying."""
     _enforce_source_limit(len(video_ids))
