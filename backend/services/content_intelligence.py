@@ -438,25 +438,57 @@ def _chapter_title(blocks: Sequence[ContentBlock], used: Sequence[str] = ()) -> 
     return " ".join(words).strip().capitalize() or "Selected highlights"
 
 
-def _chapters(plan: ContentPlan) -> List[Dict[str, Any]]:
+CHAPTER_SENTENCES = 2
+CHAPTER_EXCERPT_WORDS = 30
+
+
+def _chapter_excerpt(group: Sequence[ContentBlock]) -> str:
+    words = _content_texts(group)[0].split()
+    excerpt = " ".join(words[:CHAPTER_EXCERPT_WORDS])
+    return f"{excerpt}…" if len(words) > CHAPTER_EXCERPT_WORDS else sanitize_summary_text(excerpt)
+
+
+def _chapters(plan: ContentPlan, sentences: Sequence[str] = (), sentence_vectors=None,
+              block_vectors=None) -> List[Dict[str, Any]]:
+    """Chapters over the plan's blocks, each told in the summary's own sentences.
+
+    Each summary sentence belongs to the chapter whose blocks it matches best,
+    and a chapter shows up to CHAPTER_SENTENCES of its own in summary order.
+    The raw captions were shown before: hundreds of unpunctuated words with ASR
+    errors per chapter. A chapter no sentence belongs to gets a short excerpt
+    of its own text, and a chapter that is only an advert is not a chapter.
+    """
     blocks = plan.blocks
     if not blocks:
         return []
     target = min(6, max(2, round(len(blocks) ** 0.5))) if len(blocks) > 2 else 1
     size = max(1, int(np.ceil(len(blocks) / target)))
-    groups = [blocks[start:start + size] for start in range(0, len(blocks), size)]
+    starts = [start for start in range(0, len(blocks), size)
+              if not all(non_content_hits(block.clean_text) for block in blocks[start:start + size])]
+    if not starts:
+        starts = list(range(0, len(blocks), size))
+
+    owned: Dict[int, List[int]] = {start: [] for start in starts}
+    usable = (len(sentences) and sentence_vectors is not None and block_vectors is not None
+              and len(block_vectors) == len(blocks))
+    if usable:
+        for index, vector in enumerate(sentence_vectors):
+            similarity = block_vectors @ vector
+            best = max(starts, key=lambda start: float(np.max(similarity[start:start + size])))
+            owned[best].append(index)
+
     chapters = []
-    for group in groups:
+    for start in starts:
+        group = blocks[start:start + size]
         first_block = group[0]
         start_secs = int(getattr(first_block, "start_time", 0))
         mins, secs = divmod(start_secs, 60)
-        ts_label = f"{mins:02d}:{secs:02d}"
-        clean_preview = sanitize_summary_text(" ".join(block.clean_text for block in group[:2]))
+        own = [sentences[index] for index in owned[start][:CHAPTER_SENTENCES]]
         chapters.append({
             "title": _chapter_title(group, [chapter["title"] for chapter in chapters]),
-            "text": clean_preview,
+            "text": sanitize_summary_text(" ".join(own)) if own else _chapter_excerpt(group),
             "timestamp_seconds": start_secs,
-            "timestamp_label": ts_label,
+            "timestamp_label": f"{mins:02d}:{secs:02d}",
             "video_id": getattr(first_block, "video_id", ""),
         })
     return chapters
@@ -600,7 +632,7 @@ def enrich_summary(
     chapters = (
         _narrative_chapters(sentences)
         if plan and plan.content_type == "narrative"
-        else (_chapters(plan) if plan else [])
+        else (_chapters(plan, sentences, sentence_vectors, block_vectors) if plan else [])
     )
     timings["chapters"] = round(perf_counter() - stage_started, 4)
 
