@@ -38,6 +38,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -463,15 +464,44 @@ async def _extract_from_chunk(ollama, chunk: Chunk, max_concepts: int, timeout: 
 # TF-IDF FALLBACK (no LLM required)
 # =====================================================================
 
-def extract_concepts_tfidf(chunks: List[Chunk], max_concepts: int = 20) -> List[Concept]:
+_CONTENT_WORD = re.compile(_TOKEN_PATTERN)
+_STOP_WORDS: frozenset = frozenset()
+# A multi-word phrase said only once is an accident of wording (an advert
+# line, a clause running into the next one), not something the video is about.
+MIN_PHRASE_REPEATS = 2
+
+
+def _stop_words() -> frozenset:
+    global _STOP_WORDS
+    if not _STOP_WORDS:
+        from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+        # sklearn's list is built for written English and keeps the vocabulary of
+        # speech: on a real 82-minute podcast the top concepts came back as
+        # "light, sleep, like, day, melatonin, just, wanna, don" — three of the
+        # eight being filler. These are not concepts in any video.
+        _STOP_WORDS = frozenset(ENGLISH_STOP_WORDS | _SPOKEN_FILLER)
+    return _STOP_WORDS
+
+
+def _phrases(text: str, max_words: int = 3) -> List[str]:
+    """Phrases of adjacent content words only; see spoken_phrases."""
+    from .text_normalization import spoken_phrases
+    return spoken_phrases(text, stop_words=_stop_words(), content_word=_CONTENT_WORD, max_words=max_words)
+
+
+def extract_concepts_tfidf(chunks: List[Chunk], max_concepts: int = 20,
+                           source_texts: Optional[Sequence[str]] = None) -> List[Concept]:
     """
     Keyphrase concepts without an LLM.
 
-    Scores 1-3 word noun-ish phrases by TF-IDF across chunks, which surfaces
+    Scores 1-3 word phrases by TF-IDF across chunks, which surfaces
     terms that are frequent in one part of the video but not uniformly present
     everywhere — a decent proxy for "this section is about X". Quality is below
     the LLM path, but it is deterministic, costs no time, and keeps the concept
     signal alive on machines where Ollama is not running.
+
+    `source_texts` is the transcript without chunk overlap, used to count how
+    often a phrase is really said; without it the chunks are counted.
     """
     if not chunks:
         return []
@@ -482,19 +512,12 @@ def extract_concepts_tfidf(chunks: List[Chunk], max_concepts: int = 20) -> List[
         return []
 
     texts = [c.text for c in chunks]
+    said = Counter(_phrases(" ".join(source_texts if source_texts is not None else texts)))
     try:
-        from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
-        # sklearn's list is built for written English and keeps the vocabulary of
-        # speech: on a real 82-minute podcast the top concepts came back as
-        # "light, sleep, like, day, melatonin, just, wanna, don" — three of the
-        # eight being filler. These are not concepts in any video.
-        stop_words = list(ENGLISH_STOP_WORDS | _SPOKEN_FILLER)
         vec = TfidfVectorizer(
-            stop_words=stop_words,
-            ngram_range=(1, 3),
+            analyzer=_phrases,
             max_features=4000,
             min_df=1,
-            token_pattern=_TOKEN_PATTERN,   # see _build_token_pattern()
         )
         matrix = vec.fit_transform(texts)
     except Exception:
@@ -542,6 +565,8 @@ def extract_concepts_tfidf(chunks: List[Chunk], max_concepts: int = 20) -> List[
             break
         phrase = str(terms[pos]).strip()
         tokens = set(phrase.split())
+        if len(tokens) > 1 and said[phrase] < MIN_PHRASE_REPEATS:
+            continue
         # Skip a phrase that is mostly contained in one already accepted:
         # "neural network" after "neural networks" adds nothing.
         if any(len(tokens & prev) / max(len(tokens), 1) > 0.6 for prev in seen_tokens):
@@ -791,7 +816,7 @@ _CACHE: Dict[str, List[Concept]] = {}
 
 def _cache_key(chunks: List[Chunk], use_llm: bool, max_concepts: int, **config) -> str:
     from .cache_identity import content_key
-    return content_key(["concept-v2", use_llm, max_concepts, config,
+    return content_key(["concept-v3", use_llm, max_concepts, config,
                         [(c.video_id, c.start, c.end, c.text) for c in chunks]])
 
 
@@ -892,7 +917,9 @@ async def extract_concepts(
 
     def _reduce(raw: List[Concept], total_duration: float):
         if not raw:
-            raw = extract_concepts_tfidf(chunks, max_concepts=top_k * 2)
+            raw = extract_concepts_tfidf(chunks, max_concepts=top_k * 2, source_texts=[
+                s.text if hasattr(s, "text") else str(s.get("text", "")) for s in segments
+            ])
             print(f"[Concepts] TF-IDF produced {len(raw)} raw concepts")
         if not raw:
             return raw, [], []

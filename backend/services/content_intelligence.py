@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .manifest_boundary_repair import non_content_hits
 from .text_normalization import sanitize_asr_fragment, topic_keyphrase, sanitize_summary_text
 
 
@@ -322,7 +323,7 @@ def _narrative_chapters(sentences: Sequence[str]) -> List[Dict[str, Any]]:
     chapters = []
     for start in range(0, len(sentences), size):
         group = list(sentences[start:start + size])
-        label = topic_keyphrase(group[:1])
+        label = topic_keyphrase(group[:1], exclude=[chapter["title"] for chapter in chapters])
         if not _valid_topic(label):
             label = " ".join(_words(group[0])[:6])
         clean_text = sanitize_summary_text(" ".join(group))
@@ -414,12 +415,23 @@ def title_case(text: str) -> str:
     return _WORD_WITH_APOSTROPHES.sub(lambda m: m.group(0)[0].upper() + m.group(0)[1:].lower(), text)
 
 
-def _chapter_title(blocks: Sequence[ContentBlock]) -> str:
+def _content_texts(blocks: Sequence[ContentBlock]) -> List[str]:
+    """Block texts to name topics from, without adverts and channel plugs
+    ("…subscribe at blog…" became the title "Tech Industry Subscribe"). A false
+    match only costs a candidate phrase, never content; if every block matches,
+    all are used."""
+    texts = [block.clean_text for block in blocks if not non_content_hits(block.clean_text)]
+    return texts or [block.clean_text for block in blocks]
+
+
+def _chapter_title(blocks: Sequence[ContentBlock], used: Sequence[str] = ()) -> str:
+    """Title from what this chapter is about, never repeating an earlier chapter's."""
+    taken = {item.casefold() for item in used}
     concepts = [concept.strip() for block in blocks for concept in block.concepts if concept.strip()]
     for concept in concepts:
-        if _valid_topic(concept):
+        if _valid_topic(concept) and chapter_label(concept[:80]).casefold() not in taken:
             return chapter_label(concept[:80])
-    label = topic_keyphrase([block.clean_text for block in blocks])
+    label = topic_keyphrase(_content_texts(blocks), exclude=taken)
     if _valid_topic(label):
         return chapter_label(label[:80])
     words = _words(blocks[0].clean_text)[:7] if blocks else []
@@ -441,7 +453,7 @@ def _chapters(plan: ContentPlan) -> List[Dict[str, Any]]:
         ts_label = f"{mins:02d}:{secs:02d}"
         clean_preview = sanitize_summary_text(" ".join(block.clean_text for block in group[:2]))
         chapters.append({
-            "title": _chapter_title(group),
+            "title": _chapter_title(group, [chapter["title"] for chapter in chapters]),
             "text": clean_preview,
             "timestamp_seconds": start_secs,
             "timestamp_label": ts_label,
@@ -570,6 +582,8 @@ def enrich_summary(
     for source in topic_sources:
         candidates = [] if isinstance(source, str) else list(source.concepts)
         source_text = source if isinstance(source, str) else source.clean_text
+        if non_content_hits(source_text):
+            continue
         phrase = topic_keyphrase([source_text])
         if phrase:
             candidates.append(phrase)

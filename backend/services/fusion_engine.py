@@ -577,8 +577,10 @@ class FusionEngine:
             # Get unique source videos
             source_videos = list(set(s.video_id for s in sents))
 
+            from .manifest_boundary_repair import non_content_hits
             from .text_normalization import topic_keyphrase
-            topic_label = topic_keyphrase([s.text for s in sents])
+            # An advert or channel plug is not a topic of the video.
+            topic_label = topic_keyphrase([s.text for s in sents if not non_content_hits(s.text)])
 
             # Calculate importance (more sources + more sentences = more important)
             importance = len(sents) * len(source_videos)
