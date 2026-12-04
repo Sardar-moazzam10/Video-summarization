@@ -44,7 +44,7 @@ from ..services.duration_profiles import (
     DURATION_PROFILES, get_all_profiles, get_profile,
 )
 from ..services.media_probe import format_duration, get_durations
-from ..services.job_recovery import ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL
+from ..services.job_recovery import ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL, job_heartbeat
 from ..services.user_messages import friendly_error, friendly_warning, stage_text
 from ..services.transcript_service import extract_video_id, _BARE_ID_PATTERN
 from ..services.fusion_engine import get_fusion_engine
@@ -125,8 +125,8 @@ async def _run_in_process(job_id: str) -> None:
     global _inprocess_slots
     if _inprocess_slots is None:
         _inprocess_slots = asyncio.Semaphore(settings.MAX_INPROCESS_MERGE_JOBS)
+    jobs_collection = await get_jobs_collection()
     if _inprocess_slots.locked():
-        jobs_collection = await get_jobs_collection()
         await jobs_collection.update_one(
             {"job_id": job_id},
             {"$set": {
@@ -134,7 +134,7 @@ async def _run_in_process(job_id: str) -> None:
                 "updated_at": datetime.utcnow(),
             }},
         )
-    async with _inprocess_slots:
+    async with _inprocess_slots, job_heartbeat(jobs_collection, job_id):
         # No in-memory retention sleep here: it would hold the slot for minutes
         # after the job is done. Status reads fall back to Mongo.
         await process_merge_job(job_id, retain_seconds=0)

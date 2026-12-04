@@ -148,6 +148,25 @@ async def lifespan(app: FastAPI):
 
     hygiene_task = asyncio.create_task(_periodic_hygiene())
 
+    # A job whose worker died mid-run (crash, OOM, a failed terminal write)
+    # would otherwise stay "in progress" until the next API restart.
+    async def _periodic_stall_sweep():
+        from .core.database import get_database
+        from .services.job_recovery import STALL_SWEEP_SECONDS, fail_stalled_jobs
+        while True:
+            try:
+                await asyncio.sleep(STALL_SWEEP_SECONDS)
+                db = await get_database()
+                result = await fail_stalled_jobs(db["jobs"])
+                if any(result.values()):
+                    print(f"[WARN] Stalled jobs resolved: {result}")
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                print(f"[WARN] Stalled-job sweep error: {e}")
+
+    stall_task = asyncio.create_task(_periodic_stall_sweep())
+
     # Redis Queue pool initialization for async worker processing
     try:
         await init_redis_pool()
@@ -157,6 +176,7 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     hygiene_task.cancel()
+    stall_task.cancel()
     await close_redis_pool()
     await close_database()
     print("[OK] Shutdown complete")

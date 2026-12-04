@@ -14,7 +14,7 @@ import sys
 from ..core.config import get_settings
 from ..core.database import get_database, close_database
 from ..core.redis_queue import WORKER_HEALTH_CHECK_SECONDS, get_redis_settings
-from ..services.job_recovery import ARQ_JOB_TIMEOUT_SECONDS
+from ..services.job_recovery import ARQ_JOB_TIMEOUT_SECONDS, job_heartbeat
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,8 +31,10 @@ async def run_merge_job(ctx, job_id: str):
     logger.info("Worker received merge job: %s", job_id)
     from ..api.merge import process_merge_job
 
+    db = await get_database()
     try:
-        await process_merge_job(job_id, is_worker=True)
+        async with job_heartbeat(db["jobs"], job_id):
+            await process_merge_job(job_id, is_worker=True)
         logger.info("Worker completed merge job: %s", job_id)
     except Exception as exc:
         logger.error("Worker failed while processing job %s: %s", job_id, exc, exc_info=True)
