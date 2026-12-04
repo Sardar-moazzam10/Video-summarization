@@ -12,3 +12,8 @@ test.each([
   expect(request.discovery_query).toBeUndefined();
   expect(request.query).toBeUndefined();
 });
+
+test('comma-separated keywords are all kept, trimmed and de-duplicated', () => {
+  const request = buildKeywordMergeRequest(['a'], 5, 'inflation, interest rates , inflation');
+  expect(request.selected_keywords).toEqual(['inflation', 'interest rates']);
+});

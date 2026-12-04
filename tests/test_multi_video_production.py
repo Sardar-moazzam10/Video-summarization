@@ -639,8 +639,9 @@ def test_real_rolling_caption_fixture_normalizes_to_valid_transition():
         {"text": "approachable the end result of the", "start": 124.840, "duration": 3.559},
     ]
     units, stats = normalize_caption_timeline(raw, "PeMlggyqz0Y")
-    assert [(u.effective_start, u.effective_end) for u in units] == pytest.approx([
-        (121.920, 123.439), (123.439, 124.840), (124.840, 128.399),
+    # pytest.approx does not compare nested tuples; flatten the (start, end) pairs.
+    assert [t for u in units for t in (u.effective_start, u.effective_end)] == pytest.approx([
+        121.920, 123.439, 123.439, 124.840, 124.840, 128.399,
     ])
     assert stats.raw_temporal_overlap_count == 2
     assert stats.normalized_overlap_count == 0

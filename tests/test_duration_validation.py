@@ -12,6 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from backend.api import merge as merge_api
+from backend.models.job import MergeJobCreate
 from backend.services import media_probe
 from backend.services.duration_profiles import DURATION_PROFILES
 
@@ -76,14 +77,9 @@ class TestErrorPayload:
 # The API boundary — a client cannot bypass this
 # =====================================================================
 
-class _Req:
-    def __init__(self, video_ids, minutes):
-        self.video_ids = video_ids
-        self.target_duration_minutes = minutes
-        self.generate_audio = True
-        self.generate_video = False
-        self.highlight_duration_seconds = 120
-        self.style = "educational"
+def _Req(video_ids, minutes):
+    # The real request model, so new fields get their defaults instead of breaking the test.
+    return MergeJobCreate(video_ids=video_ids, target_duration_minutes=minutes, generate_audio=True)
 
 
 @pytest.fixture
@@ -100,6 +96,12 @@ def no_job_created(monkeypatch):
     return created
 
 
+# Real-format YouTube IDs (11 chars). create_merge_job rejects malformed IDs before
+# the duration gate, so fake IDs like "vid1" would never reach what these tests check.
+VID1, VID_A, VID_B = "testVideo01", "testVideoA1", "testVideoB1"
+USER = {"sub": "test-user", "role": "user"}
+
+
 def _fake_durations(monkeypatch, mapping):
     monkeypatch.setattr(merge_api, "get_durations", lambda ids, **kw: mapping)
 
@@ -107,9 +109,9 @@ def _fake_durations(monkeypatch, mapping):
 class TestCreateMergeJobValidation:
     @pytest.mark.asyncio
     async def test_rejects_10m_summary_of_a_5m20s_video(self, monkeypatch, no_job_created):
-        _fake_durations(monkeypatch, {"vid1": 320.0})
+        _fake_durations(monkeypatch, {VID1: 320.0})
         with pytest.raises(HTTPException) as exc:
-            await merge_api.create_merge_job(_Req(["vid1"], 10), background_tasks=None)
+            await merge_api.create_merge_job(_Req([VID1], 10), background_tasks=None, current_user=USER)
         assert exc.value.status_code == 422
         assert exc.value.detail["error_code"] == "SUMMARY_DURATION_EXCEEDS_SOURCE"
         assert exc.value.detail["max_allowed_minutes"] == 5
@@ -117,49 +119,48 @@ class TestCreateMergeJobValidation:
 
     @pytest.mark.asyncio
     async def test_rejects_5m_summary_of_a_2m_video(self, monkeypatch, no_job_created):
-        _fake_durations(monkeypatch, {"vid1": 120.0})
+        _fake_durations(monkeypatch, {VID1: 120.0})
         with pytest.raises(HTTPException) as exc:
             await merge_api.create_merge_job(
-                _Req(["vid1"], 5),
+                _Req([VID1], 5),
                 background_tasks=None,
-                current_user={"sub": "test-user", "role": "user"},
+                current_user=USER,
             )
         assert exc.value.status_code == 422
         assert exc.value.detail["max_allowed_minutes"] is None
 
     @pytest.mark.asyncio
     async def test_rejects_10m_summary_of_a_9m59s_video(self, monkeypatch, no_job_created):
-        _fake_durations(monkeypatch, {"vid1": 599.0})
+        _fake_durations(monkeypatch, {VID1: 599.0})
         with pytest.raises(HTTPException) as exc:
-            await merge_api.create_merge_job(_Req(["vid1"], 10), background_tasks=None)
+            await merge_api.create_merge_job(_Req([VID1], 10), background_tasks=None, current_user=USER)
         assert exc.value.status_code == 422
 
     @pytest.mark.asyncio
     async def test_unresolvable_duration_is_a_graceful_error(self, monkeypatch, no_job_created):
         """Unknown length is not permission to spend minutes finding out."""
-        _fake_durations(monkeypatch, {"vid1": None})
+        _fake_durations(monkeypatch, {VID1: None})
         with pytest.raises(HTTPException) as exc:
-            await merge_api.create_merge_job(_Req(["vid1"], 10), background_tasks=None)
+            await merge_api.create_merge_job(_Req([VID1], 10), background_tasks=None, current_user=USER)
         assert exc.value.status_code == 422
         assert exc.value.detail["error_code"] == "SOURCE_DURATION_UNAVAILABLE"
-        assert exc.value.detail["unresolved_video_ids"] == ["vid1"]
+        assert exc.value.detail["unresolved_video_ids"] == [VID1]
 
     @pytest.mark.asyncio
     async def test_multi_video_validates_against_combined_length(self, monkeypatch, no_job_created):
-        """_allocate_budgets splits the reel across every source in proportion
-        to its length, so the pool is the combined material — two 4-minute
-        videos can legitimately produce a 5-minute summary."""
-        _fake_durations(monkeypatch, {"a": 240.0, "b": 240.0})
+        """Selection draws from all sources together, so the pool is the combined
+        material — two 4-minute videos can legitimately produce a 5-minute summary."""
+        _fake_durations(monkeypatch, {VID_A: 240.0, VID_B: 240.0})
         assert merge_api.eligible_durations(480.0) == [5]
         with pytest.raises(HTTPException) as exc:
-            await merge_api.create_merge_job(_Req(["a", "b"], 10), background_tasks=None)
+            await merge_api.create_merge_job(_Req([VID_A, VID_B], 10), background_tasks=None, current_user=USER)
         assert exc.value.detail["source_duration_seconds"] == 480.0
 
     @pytest.mark.asyncio
     async def test_valid_request_passes_validation(self, monkeypatch):
         """5m20s + 5min must NOT be rejected. Stops right after validation —
         reaching the jobs collection proves the duration gate let it through."""
-        _fake_durations(monkeypatch, {"vid1": 320.0})
+        _fake_durations(monkeypatch, {VID1: 320.0})
         monkeypatch.setattr(merge_api, "_active_jobs", {})
         reached = {}
 
@@ -170,9 +171,9 @@ class TestCreateMergeJobValidation:
         monkeypatch.setattr(merge_api, "get_jobs_collection", _marker)
         with pytest.raises(RuntimeError, match="stop-after-validation"):
             await merge_api.create_merge_job(
-                _Req(["vid1"], 5),
+                _Req([VID1], 5),
                 background_tasks=None,
-                current_user={"sub": "test-user", "role": "user"},
+                current_user=USER,
             )
         assert reached.get("yes"), "valid request was rejected by the duration gate"
 

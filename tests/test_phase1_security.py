@@ -1,12 +1,13 @@
 """Regression tests for Phase 1 authentication and ownership controls."""
 
+import re
 from copy import deepcopy
 from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.api.merge import _assert_job_owner
@@ -74,12 +75,12 @@ class MemoryDB(dict):
 
 
 def test_public_signup_schema_has_no_role_field():
-    user = UserCreate(email="person@example.com", password="secure1", name="Person")
+    user = UserCreate(email="person@example.com", password="secure12", name="Person")
     assert "role" not in user.model_dump()
     with pytest.raises(ValidationError):
         UserCreate(
             email="attacker@example.com",
-            password="secure1",
+            password="secure12",
             name="Attacker",
             role="admin",
         )
@@ -160,25 +161,52 @@ def test_production_rejects_weak_secret():
         )
 
 
-def test_sensitive_routes_declare_auth_dependencies():
-    protected_paths = {
-        "/api/v1/transcript",
-        "/api/v1/transcript/summarize",
-        "/api/v1/merge/profiles",
-        "/api/v1/merge/{job_id}/result",
-        "/api/v1/search",
-        "/api/v1/chat",
+# Reachable without logging in, each on purpose. Every other route must refuse
+# an anonymous caller; a new route is checked automatically.
+PUBLIC_ROUTES = {
+    ("POST", "/api/v1/auth/signup"),
+    ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/refresh"),
+    ("POST", "/api/v1/auth/logout"),
+    ("POST", "/api/v1/auth/send-verification-code"),
+    ("POST", "/api/v1/auth/verify-code"),
+    ("POST", "/api/v1/auth/reset-password"),
+    ("GET", "/health"),
+    ("HEAD", "/health"),
+    ("GET", "/api/v1/transcript/health"),
+    ("GET", "/api/v1/merge/limits"),
+}
+# Opened by a signed ?token= media link instead of a login (the <video>/<audio>
+# tag cannot send a header); token scoping is covered by
+# test_media_token_is_scoped_to_job_and_artifact.
+MEDIA_TOKEN_ROUTES = {
+    ("GET", "/api/v1/merge/{job_id}/audio"),
+    ("GET", "/api/v1/merge/{job_id}/video"),
+    ("GET", "/api/v1/merge/{job_id}/subtitles"),
+    ("GET", "/api/v1/reel/{job_id}/download/{reel_id}"),
+}
+
+
+def _declared_routes():
+    # The OpenAPI document lists every route however FastAPI stores routers
+    # internally; reading app.routes broke when included routers became lazy.
+    return {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
     }
-    routes = {
-        route.path: route
-        for route in app.routes
-        if isinstance(route, APIRoute) and route.path in protected_paths
-    }
-    assert routes.keys() == protected_paths
-    for route in routes.values():
-        dependency_names = {
-            dependency.call.__name__
-            for dependency in route.dependant.dependencies
-            if dependency.call
-        }
-        assert "get_current_user" in dependency_names
+
+
+def test_every_route_refuses_anonymous_callers():
+    client = TestClient(app)
+    reachable = []
+    for method, path in sorted(_declared_routes() - PUBLIC_ROUTES - MEDIA_TOKEN_ROUTES):
+        url = re.sub(r"\{[^}]+\}", "x", path)
+        status = client.request(method, url, json={}).status_code
+        if status not in (401, 403):
+            reachable.append(f"{method} {path} -> {status}")
+    assert reachable == [], "reachable without logging in: " + "; ".join(reachable)
+
+
+def test_public_route_lists_name_real_routes():
+    assert (PUBLIC_ROUTES | MEDIA_TOKEN_ROUTES) <= _declared_routes()

@@ -80,6 +80,8 @@ async def test_worker_is_reaped_and_slot_freed_on_timeout_or_cancel(monkeypatch,
         pid = 123456
         returncode = None
         stdout = asyncio.StreamReader()
+        def kill(self):  # Windows path: whisper_recovery calls proc.kill()
+            killed.set()
         async def wait(self):
             await killed.wait()
             self.returncode = -9
@@ -87,7 +89,8 @@ async def test_worker_is_reaped_and_slot_freed_on_timeout_or_cancel(monkeypatch,
     worker = Worker()
     monkeypatch.setattr('backend.core.config.get_settings', lambda: SimpleNamespace(TRANSCRIPT_SOURCE_TIMEOUT_SECONDS=.03))
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', AsyncMock(return_value=worker))
-    monkeypatch.setattr('backend.services.whisper_recovery.os.killpg', lambda *args: killed.set())
+    # POSIX path kills the whole process group; os.killpg does not exist on Windows.
+    monkeypatch.setattr('backend.services.whisper_recovery.os.killpg', lambda *args: killed.set(), raising=False)
     progress = AsyncMock()
     task = asyncio.create_task(recover_audio(service, '0FVoMm6qrwM', 'hi', progress))
     if cancel:

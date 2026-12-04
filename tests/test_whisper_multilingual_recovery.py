@@ -1,4 +1,5 @@
-"""Whisper-first multilingual transcript recovery regression coverage."""
+"""Non-English captions: fast text translation first, Whisper audio translation
+when text translation fails (see TranscriptService.get_transcript)."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -50,18 +51,36 @@ async def test_youtube_translated_english_does_not_call_whisper():
     whisper.assert_not_called()
 
 
+def whisper_english(service):
+    return service._canonicalize_segments(
+        ENGLISH, VIDEO_ID, original_language="hi",
+        provenance="whisper_audio_translation", translation_method="whisper",
+    )
+
+
+@pytest.fixture
+def short_source():
+    # Under MAX_WHISPER_AUDIO_DURATION_SECONDS, and no yt-dlp probe from a unit test.
+    with patch("backend.services.media_probe.get_video_duration_seconds", return_value=300.0):
+        yield
+
+
 @pytest.mark.asyncio
-async def test_hindi_captions_invoke_whisper_before_text_translation():
+async def test_hindi_captions_use_text_translation_when_it_works(short_source):
+    service, _ = make_service()
+    with patch.object(service, "_fetch_youtube_api", return_value=HINDI),          patch.object(service, "_translate_transcript_to_english", return_value=ENGLISH) as text_translate,          patch.object(service, "_recover_whisper") as whisper:
+        result = await service.get_transcript(VIDEO_ID)
+    text_translate.assert_called_once()
+    whisper.assert_not_called()
+    assert result["transcript"][0]["translation_method"] == "text_translation"
+
+
+@pytest.mark.asyncio
+async def test_failed_text_translation_falls_back_to_whisper_with_language_hint(short_source):
     service, collection = make_service()
-    with patch.object(service, "_fetch_youtube_api", return_value=HINDI), \
-         patch.object(service, "_recover_whisper", return_value=service._canonicalize_segments(
-             ENGLISH, VIDEO_ID, original_language="hi",
-             provenance="whisper_audio_translation", translation_method="whisper",
-         )) as whisper, \
-         patch.object(service, "_translate_transcript_to_english") as text_translate:
+    with patch.object(service, "_fetch_youtube_api", return_value=HINDI),          patch.object(service, "_translate_transcript_to_english", return_value=HINDI),          patch.object(service, "_recover_whisper", return_value=whisper_english(service)) as whisper:
         result = await service.get_transcript(VIDEO_ID)
     whisper.assert_called_once_with(VIDEO_ID, "hi", None)
-    text_translate.assert_not_called()
     assert result["source"] == "whisper_translate"
     payload = collection.update_one.await_args.args[1]["$set"]
     assert payload["translation_method"] == "whisper"
@@ -69,18 +88,15 @@ async def test_hindi_captions_invoke_whisper_before_text_translation():
 
 
 @pytest.mark.asyncio
-async def test_too_many_requests_is_irrelevant_when_whisper_works():
+async def test_too_many_requests_from_text_translation_falls_back_to_whisper(short_source):
     service, _ = make_service()
-    whisper_en = service._canonicalize_segments(
-        ENGLISH, VIDEO_ID, original_language="hi",
-        provenance="whisper_audio_translation", translation_method="whisper",
-    )
-    with patch.object(service, "_fetch_youtube_api", return_value=HINDI), \
-         patch.object(service, "_recover_whisper", return_value=whisper_en), \
-         patch.object(service, "_translate_transcript_to_english", side_effect=RuntimeError("TooManyRequests")) as google:
+    with patch.object(service, "_fetch_youtube_api", return_value=HINDI),          patch.object(service, "_translate_transcript_to_english",
+                      side_effect=RuntimeError("TooManyRequests")) as text_translate,          patch.object(service, "_recover_whisper", return_value=whisper_english(service)) as whisper:
         result = await service.get_transcript(VIDEO_ID)
+    text_translate.assert_called_once()
+    whisper.assert_called_once_with(VIDEO_ID, "hi", None)
     assert result["source"] == "whisper_translate"
-    google.assert_not_called()
+    assert result["transcript"][0]["translation_method"] == "whisper"
 
 
 @pytest.mark.asyncio
@@ -91,30 +107,14 @@ async def test_source_longer_than_old_eight_minute_gate_reaches_whisper():
         ENGLISH, VIDEO_ID, original_language="hi",
         provenance="whisper_audio_translation", translation_method="whisper",
     )
-    with patch.object(service, "_fetch_youtube_api", return_value=long_hindi), \
-            patch.object(service, "_translate_transcript_to_english", return_value=long_hindi), \
+    # 15 minutes: over the old 8-minute gate, under the Whisper cap.
+    with patch("backend.services.media_probe.get_video_duration_seconds", return_value=900.0), \
+         patch.object(service, "_fetch_youtube_api", return_value=long_hindi), \
+         patch.object(service, "_translate_transcript_to_english", return_value=long_hindi), \
          patch.object(service, "_recover_whisper", return_value=whisper_en) as whisper:
         result = await service.get_transcript(VIDEO_ID)
     whisper.assert_called_once()
     assert result["source"] == "whisper_translate"
-
-
-@pytest.mark.asyncio
-async def test_long_non_english_captions_use_whisper_before_text_fallback():
-    service, _ = make_service()
-    long_hindi = [{"text": HINDI[0]["text"], "start": 0.0, "duration": 900.0}]
-    whisper_en = service._canonicalize_segments(
-        ENGLISH, VIDEO_ID, original_language="hi",
-        provenance="whisper_audio_translation", translation_method="whisper",
-    )
-    with patch.object(service, "_fetch_youtube_api", return_value=long_hindi), \
-         patch.object(service, "_recover_whisper", return_value=whisper_en) as whisper, \
-         patch.object(service, "_translate_transcript_to_english") as text_translate:
-        result = await service.get_transcript(VIDEO_ID)
-    whisper.assert_called_once_with(VIDEO_ID, "hi", None)
-    text_translate.assert_not_called()
-    assert result["source"] == "whisper_translate"
-    assert result["transcript"][0]["translation_method"] == "whisper"
 
 
 def test_long_audio_global_timestamps_and_overlap_dedup(monkeypatch):

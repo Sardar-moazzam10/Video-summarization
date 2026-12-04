@@ -210,7 +210,7 @@ class TestServiceIntegration:
         service = svc.SummarizationService()
         calls = []
 
-        def fake_smooth(text, config):
+        def fake_smooth(text, config, progress_callback=None):
             calls.append(text)
             return text
 

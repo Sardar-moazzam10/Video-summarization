@@ -307,20 +307,18 @@ async def test_integration_error_does_not_silently_fall_back_to_legacy(integrati
 async def test_selected_transcript_produced_after_semantic_selection(integration_mocks):
     """
     REQUIREMENT 5: After semantic selection returns 2 highlights (A and C),
-    the second fusion call must receive ONLY the selected text, not the full
-    transcript.
+    the fusion pass that feeds the summarizer must receive ONLY the selected
+    text, not the full transcript. (For overall summaries the earlier
+    full-transcript bias pass is skipped on purpose; it runs for keyword jobs.)
     """
     await _run_job()
 
     fusion_mock = integration_mocks["fusion"]
-    assert fusion_mock.fuse_transcripts.call_count == 2, (
-        f"Expected 2 fusion calls (baseline + selected); "
-        f"got {fusion_mock.fuse_transcripts.call_count}"
-    )
+    assert fusion_mock.fuse_transcripts.called, "selected segments were never fused"
 
-    # Second fusion call = selected segments only
-    call2_kwargs = fusion_mock.fuse_transcripts.call_args_list[1][1]
-    selected_text = call2_kwargs["transcripts"].get("vid1", "")
+    # The last fusion call is the summarizer's input.
+    final_kwargs = fusion_mock.fuse_transcripts.call_args_list[-1][1]
+    selected_text = final_kwargs["transcripts"].get("vid1", "")
 
     assert "Topic A is great." in selected_text
     assert "Topic C is important." in selected_text
@@ -367,23 +365,20 @@ async def test_summarizer_receives_selected_transcript_not_full(integration_mock
 async def test_grounding_architecture(integration_mocks):
     """
     End-to-end: confirms the full Select-First → Summarize-Selected pipeline
-    runs correctly and both fusion calls carry the right text.
+    runs correctly and the summarizer's input carries only selected text.
     """
     await _run_job()
 
     fusion_mock = integration_mocks["fusion"]
     summarizer_mock = integration_mocks["summarizer"]
 
-    # Two fusion passes
-    assert fusion_mock.fuse_transcripts.call_count == 2
+    # Overall summary: the full-transcript bias pass is skipped on purpose,
+    # so no fusion call may see the discarded topics.
+    for call in fusion_mock.fuse_transcripts.call_args_list:
+        assert "Topic B" not in call[1]["transcripts"].get("vid1", "")
 
-    # First pass: full transcript
-    call1_args = fusion_mock.fuse_transcripts.call_args_list[0][1]
-    assert "Topic B is ignored." in call1_args["transcripts"]["vid1"]
-
-    # Second pass: selected only
-    call2_args = fusion_mock.fuse_transcripts.call_args_list[1][1]
-    selected_text = call2_args["transcripts"]["vid1"]
+    final_args = fusion_mock.fuse_transcripts.call_args_list[-1][1]
+    selected_text = final_args["transcripts"]["vid1"]
     assert "Topic A is great." in selected_text
     assert "Topic C is important." in selected_text
     assert "Topic B" not in selected_text
