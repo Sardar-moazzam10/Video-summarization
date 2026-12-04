@@ -29,6 +29,7 @@ const AccountInfoPage = () => {
   const [msgType, setMsgType] = useState('success');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
   const stored = JSON.parse(localStorage.getItem('user')) || {};
   const username = stored.username;
 
@@ -42,19 +43,22 @@ const AccountInfoPage = () => {
   }, [username]);
 
   const dirty = FIELDS.some(({ key }) => (userData[key] || '') !== (saved[key] || ''));
+  // The server refuses an email change without the current password (resets go there).
+  const emailChanged = (userData.email || '').trim().toLowerCase() !== (saved.email || '').trim().toLowerCase();
 
   const handleUpdate = () => {
     setSaving(true);
     authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/update/${username}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(userData)
+      body: JSON.stringify(emailChanged ? { ...userData, currentPassword: emailPassword } : userData)
     })
       .then(res => readOrThrow(res, 'Update failed.'))
       .then(data => {
         setMessage(data.message || 'Updated successfully');
         setMsgType('success');
         setSaved(userData);
+        setEmailPassword('');
         // Only adopt the username the server confirms it saved.
         if (data.newUsername && data.newUsername !== username) {
           const currentUser = JSON.parse(localStorage.getItem('user'));
@@ -117,14 +121,25 @@ const AccountInfoPage = () => {
                   {hint && <small id={`vf-set-${key}-hint`}>{hint}</small>}
                 </div>
               ))}
+              {emailChanged && (
+                <div className="vf-set-field">
+                  <label htmlFor="vf-set-email-pw">Current password</label>
+                  <div className="vf-set-input">
+                    <input id="vf-set-email-pw" type="password" autoComplete="current-password"
+                      value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)}
+                      aria-describedby="vf-set-email-pw-hint" />
+                  </div>
+                  <small id="vf-set-email-pw-hint">Needed to change your email.</small>
+                </div>
+              )}
             </div>
 
             <div className="vf-set-actions">
-              <button type="button" className="vf-set-btn" onClick={handleUpdate} disabled={!dirty || saving}>
+              <button type="button" className="vf-set-btn" onClick={handleUpdate} disabled={!dirty || saving || (emailChanged && !emailPassword)}>
                 Save Changes
               </button>
               {dirty && !saving && (
-                <button type="button" className="vf-set-btn vf-set-btn--ghost" onClick={() => { setUserData(saved); setMessage(''); }}>
+                <button type="button" className="vf-set-btn vf-set-btn--ghost" onClick={() => { setUserData(saved); setEmailPassword(''); setMessage(''); }}>
                   Discard
                 </button>
               )}

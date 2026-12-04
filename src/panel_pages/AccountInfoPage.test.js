@@ -122,3 +122,26 @@ test('deleting needs the password, sends it, and a wrong one keeps the user sign
   expect(localStorage.getItem('access_token')).toBe('token-123');
   expect(hrefSetter).not.toHaveBeenCalled();
 });
+
+test('changing the email asks for the current password and sends it', async () => {
+  localStorage.setItem('user', JSON.stringify({ username: 'qa_tester' }));
+  authenticatedFetch.mockReset();
+  authenticatedFetch.mockImplementation((url) => {
+    if (url.includes('/user/update/')) return respond(200, { message: 'User updated successfully', newUsername: 'qa_tester' });
+    return respond(200, PROFILE);
+  });
+  render(<AccountInfoPage />);
+  const email = await screen.findByDisplayValue('qa_tester@example.com');
+  expect(screen.queryByLabelText('Current password')).toBeNull();
+
+  fireEvent.change(email, { target: { value: 'new@example.com' } });
+  const save = screen.getByRole('button', { name: /Save Changes/i });
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'my-pass-123' } });
+  fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+  await screen.findByText('User updated successfully');
+  const put = authenticatedFetch.mock.calls.find(([u]) => u.includes('/user/update/'));
+  expect(JSON.parse(put[1].body)).toMatchObject({ email: 'new@example.com', currentPassword: 'my-pass-123' });
+  expect(screen.queryByLabelText('Current password')).toBeNull();
+});

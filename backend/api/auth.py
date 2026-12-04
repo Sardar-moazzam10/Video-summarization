@@ -167,7 +167,17 @@ async def update_user(
     principal: Dict[str, Any] = Depends(get_current_user),
 ):
     _require_self_or_admin(username, principal)
-    update_data = {k: v for k, v in data.model_dump().items() if v is not None}
+    update_data = {k: v for k, v in data.model_dump(exclude={"currentPassword"}).items() if v is not None}
+    # Password resets go to the email, so a session alone must not be able to move
+    # it: the owner re-enters their password. An admin fixing someone else's does not.
+    if "email" in update_data and principal.get("username") == username:
+        current = await service.get_user(username) or {}
+        if update_data["email"].strip().lower() != (current.get("email") or "").strip().lower():
+            if not data.currentPassword:
+                return JSONResponse(status_code=400, content={"success": False, "message": "Enter your current password to change your email"})
+            if not await service.verify_user_password(username, data.currentPassword):
+                # 400, not 401: the frontend treats 401 as an expired session.
+                return JSONResponse(status_code=400, content={"success": False, "message": "Incorrect password"})
     result = await service.update_user(username, update_data)
     if not result["success"]:
         raise HTTPException(

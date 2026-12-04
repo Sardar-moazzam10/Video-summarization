@@ -41,6 +41,8 @@ class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     # Usernames sit in URL paths, so keep them to URL-safe characters.
     username: Optional[str] = Field(default=None, min_length=3, max_length=30, pattern=r"^[A-Za-z0-9._-]+$")
+    # Required to change your own email: it is where password resets are sent.
+    currentPassword: Optional[str] = None
 
 
 class PasswordUpdate(BaseModel):

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import './AdminPanelStyles.css';
 import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
 import { extractErrorMessage } from '../utils/apiError.js';
+import { clearSession } from '../utils/session.js';
 
 const sidebarLinks = [
   { path: '/admin-account-info', label: 'Account Info', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> },
@@ -16,6 +17,8 @@ const sidebarLinks = [
 
 const AdminAccountInfoPage = () => {
   const [userData, setUserData] = useState({});
+  const [savedEmail, setSavedEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [msgType, setMsgType] = useState('success');
@@ -27,16 +30,19 @@ const AdminAccountInfoPage = () => {
     if (username) {
       authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/${username}`)
         .then(res => res.json())
-        .then(data => setUserData(data))
+        .then(data => { setUserData(data); setSavedEmail(data.email || ''); })
         .catch(() => { setMessage('Failed to load user data.'); setMsgType('error'); });
     }
   }, [username]);
+
+  // The server refuses an email change without the current password (resets go there).
+  const emailChanged = (userData.email || '').trim().toLowerCase() !== savedEmail.trim().toLowerCase();
 
   const handleUpdate = () => {
     authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user/update/${username}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(userData)
+      body: JSON.stringify(emailChanged ? { ...userData, currentPassword: emailPassword } : userData)
     })
       .then(async (res) => {
         // A rejected update (e.g. 409 username taken) must not read as success.
@@ -47,6 +53,8 @@ const AdminAccountInfoPage = () => {
       .then(data => {
         setMessage(data.message || 'Updated successfully');
         setMsgType('success');
+        setSavedEmail(userData.email || '');
+        setEmailPassword('');
         if (data.newUsername && data.newUsername !== username) {
           const currentUser = JSON.parse(localStorage.getItem('user'));
           currentUser.username = data.newUsername;
@@ -71,9 +79,7 @@ const AdminAccountInfoPage = () => {
         // Only a confirmed delete may end the session; a refused one (wrong password,
         // last admin) must leave the admin signed in and say why.
         if (!res.ok) throw new Error(extractErrorMessage(data, 'Account deletion failed.'));
-        localStorage.removeItem('user');
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
+        clearSession();
         window.location.href = '/login';
       })
       .catch((err) => { setMessage(err.message || 'Account deletion failed.'); setMsgType('error'); setShowDeleteConfirm(false); setDeletePassword(''); });
@@ -157,9 +163,22 @@ const AdminAccountInfoPage = () => {
                     placeholder="Email"
                   />
                 </div>
+                {emailChanged && (
+                  <div className="admin-field">
+                    <label className="admin-label" htmlFor="admin-email-pw">Current password (needed to change your email)</label>
+                    <input
+                      id="admin-email-pw"
+                      className="admin-input"
+                      type="password"
+                      autoComplete="current-password"
+                      value={emailPassword}
+                      onChange={(e) => setEmailPassword(e.target.value)}
+                    />
+                  </div>
+                )}
               </div>
 
-              <button className="admin-btn-primary" onClick={handleUpdate}>
+              <button className="admin-btn-primary" onClick={handleUpdate} disabled={emailChanged && !emailPassword}>
                 Save Changes
               </button>
 
