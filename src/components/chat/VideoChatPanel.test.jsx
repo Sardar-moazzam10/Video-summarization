@@ -56,6 +56,16 @@ describe('VideoChatPanel Component', () => {
               timestamp_label: '02:04',
               snippet: 'gradient descent minimizes the cost function',
               score: 0.85,
+              highlight_seconds: 40.2,
+            },
+            {
+              video_id: 'vid-123',
+              video_title: 'Not in the highlight video',
+              timestamp_seconds: 400,
+              timestamp_label: '06:40',
+              snippet: 'a moment the highlight video left out',
+              score: 0.7,
+              highlight_seconds: null,
             },
           ],
         }),
@@ -76,14 +86,18 @@ describe('VideoChatPanel Component', () => {
     // Verify assistant answer appears
     expect(await screen.findByText('Gradient descent minimizes the error.')).toBeInTheDocument();
 
-    // Verify citation appears
-    const timestampBtn = screen.getByText('▶ 02:04');
-    expect(timestampBtn).toBeInTheDocument();
+    // The jump plays the moment where it sits in the highlight video (0:40),
+    // not 2:04 into it; the original time stays on the YouTube link.
+    const timestampBtn = screen.getByText('▶ 00:40');
     expect(screen.getByText('3Blue1Brown')).toBeInTheDocument();
-
-    // Clicking citation triggers onSeek
+    expect(screen.getByText('02:04 on YouTube ↗')).toBeInTheDocument();
     fireEvent.click(timestampBtn);
-    expect(mockSeek).toHaveBeenCalledWith(124.5);
+    expect(mockSeek).toHaveBeenCalledWith(40.2);
+
+    // A moment the highlight video does not contain offers only YouTube.
+    expect(screen.queryByText('▶ 06:40')).toBeNull();
+    expect(screen.getByText('06:40 on YouTube ↗')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^▶/ })).toHaveLength(1);
   });
 });
 

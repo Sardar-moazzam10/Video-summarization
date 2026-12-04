@@ -13,6 +13,7 @@ import numpy as np
 
 from ..core.security import get_current_user
 from ..services.fusion_engine import get_sentence_transformer
+from ..services.highlight_timeline import highlight_position
 from .merge import _get_owned_job
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,9 @@ class CitationItem(BaseModel):
     timestamp_label: str
     snippet: str
     score: float
+    # Where this moment plays in the job's highlight video; None when the job
+    # has no video or the moment was not kept in it.
+    highlight_seconds: Optional[float] = None
 
 
 class ChatQueryResponse(BaseModel):
@@ -415,6 +419,8 @@ async def ask_job_question(
             timestamp_label=_format_timestamp(seg["start_time"]),
             snippet=_clean_snippet(seg["text"], 18),
             score=round(score, 3),
+            highlight_seconds=(highlight_position(vid, seg["start_time"], job.get("highlight_segments") or [])
+                               if job.get("video_path") else None),
         ))
 
     if top_score >= HIGH_CONFIDENCE_THRESHOLD:

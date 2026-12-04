@@ -3,6 +3,8 @@ import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
 import { loadChatHistory, saveChatHistory } from '../../utils/chatHistory.js';
 import './chat.css';
 
+const fmtClock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
 // Earlier questions and the moments they were answered with, so a follow-up like
 // "why?" or "tell me more" is understood. The server caps this at 6 turns.
 export const conversationTurns = (messages) => {
@@ -196,24 +198,30 @@ export default function VideoChatPanel({ mergeId, onSeek }) {
                               <span className="vc-t">{c.video_title}</span>
                               {c.snippet && <q>{c.snippet}</q>}
                               <span className="vc-links">
-                                <button
-                                  type="button"
-                                  className="vc-jump"
-                                  onClick={() => onSeek && onSeek(c.timestamp_seconds)}
-                                  title={`Seek video to ${c.timestamp_label}`}
-                                >
-                                  ▶ {c.timestamp_label}
-                                </button>
-                                <span className="vc-jl">Jump to this moment</span>
+                                {/* Only a moment kept in the highlight video can be played here;
+                                    the YouTube link below covers the rest. */}
+                                {onSeek && c.highlight_seconds !== undefined && c.highlight_seconds !== null && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="vc-jump"
+                                      onClick={() => onSeek(c.highlight_seconds)}
+                                      title={`Seek video to ${fmtClock(c.highlight_seconds)}`}
+                                    >
+                                      ▶ {fmtClock(c.highlight_seconds)}
+                                    </button>
+                                    <span className="vc-jl">Jump to this moment</span>
+                                  </>
+                                )}
                                 {c.video_id && (
                                   <a
                                     href={`https://www.youtube.com/watch?v=${c.video_id}&t=${Math.floor(c.timestamp_seconds)}s`}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="vc-yt"
-                                    title="Open on YouTube"
+                                    title={`Open on YouTube at ${c.timestamp_label}`}
                                   >
-                                    ↗
+                                    {c.timestamp_label} on YouTube ↗
                                   </a>
                                 )}
                               </span>

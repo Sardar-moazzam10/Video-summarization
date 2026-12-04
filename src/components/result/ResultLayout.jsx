@@ -41,7 +41,11 @@ export default function ResultLayout({
   const quotes = richOutput?.best_quotes || [];
   const topics = resolveTopicsList(metadata?.topics_found, resultData?.concepts);
   const hasExport = !summaryPending && (copySummaryAllowed || txtExportAllowed || pdfExportAllowed || downloadAllowed);
-  const timedChapters = chapters.filter((c) => c.timestamp_seconds !== undefined && c.timestamp_seconds !== null);
+  // timestamp_seconds is a time in the source video; highlight_seconds is where
+  // that moment plays in the highlight video (null when it was cut). Only the
+  // latter can be used to seek the video on this page.
+  const inVideo = (c) => c.highlight_seconds !== undefined && c.highlight_seconds !== null;
+  const timedChapters = chapters.filter(inVideo);
 
   const title = useMemo(() => {
     const names = videoIds.map((id) => resultData?.source_titles?.[id]).filter(Boolean);
@@ -263,8 +267,8 @@ export default function ResultLayout({
                 <span className="rv-eyebrow" style={{ margin: 0 }}>Jump to</span>
                 <div className="rv-qj">
                   {timedChapters.map((c, i) => (
-                    <button key={i} type="button" onClick={() => onSeek(c.timestamp_seconds)} title={`Jump to ${c.timestamp_label || 'chapter'}`}>
-                      <b>{c.timestamp_label || fmtTime(c.timestamp_seconds)}</b>{c.title}
+                    <button key={i} type="button" onClick={() => onSeek(c.highlight_seconds)} title={`Jump to ${fmtTime(c.highlight_seconds)}`}>
+                      <b>{fmtTime(c.highlight_seconds)}</b>{c.title}
                     </button>
                   ))}
                 </div>
@@ -365,14 +369,16 @@ export default function ResultLayout({
             <div className="rv-chapters">
               {chapters.map((ch, idx) => {
                 const timed = ch.timestamp_seconds !== undefined && ch.timestamp_seconds !== null;
+                const playable = Boolean(videoUrl) && inVideo(ch);
+                const time = playable ? fmtTime(ch.highlight_seconds) : (ch.timestamp_label || fmtTime(ch.timestamp_seconds));
                 const body = (
                   <>
-                    <span className={`time${timed ? '' : ' none'}`}>{timed ? (ch.timestamp_label || fmtTime(ch.timestamp_seconds)) : String(idx + 1).padStart(2, '0')}</span>
+                    <span className={`time${timed ? '' : ' none'}`}>{timed ? time : String(idx + 1).padStart(2, '0')}</span>
                     <span style={{ minWidth: 0 }}><b>{ch.title}</b><span className="tx">{ch.text}</span></span>
                   </>
                 );
-                return timed && videoUrl ? (
-                  <button key={idx} type="button" className="rv-chapter" onClick={() => seek(ch.timestamp_seconds)} title={`Jump to ${ch.timestamp_label || 'chapter'}`}>{body}</button>
+                return playable ? (
+                  <button key={idx} type="button" className="rv-chapter" onClick={() => seek(ch.highlight_seconds)} title={`Jump to ${time}`}>{body}</button>
                 ) : (
                   <div key={idx} className="rv-chapter">{body}</div>
                 );

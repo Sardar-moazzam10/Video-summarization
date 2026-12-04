@@ -1066,6 +1066,7 @@ async def get_job_result(
             }
         )
 
+    from ..services.highlight_timeline import with_highlight_positions
     highlight_segments = job_data.get("highlight_segments", [])
     video_duration_seconds = sum(
         (seg.get("end_time", 0) - seg.get("start_time", 0)) for seg in highlight_segments
@@ -1129,7 +1130,10 @@ async def get_job_result(
         # used for the language-unavailable case — so a pending summary is
         # never mistaken for a finished, empty one.
         "summary_text": None if summary_pending else job_data.get("summary_text", ""),
-        "rich_output": None if summary_pending else job_data.get("rich_output"),
+        # Chapter times are source-video times; the highlight video plays them
+        # elsewhere, so each chapter also says where (see highlight_timeline).
+        "rich_output": None if summary_pending else with_highlight_positions(
+            job_data.get("rich_output"), highlight_segments if job_data.get("video_path") else []),
         "structured_text_output": (
             None if summary_pending else job_data.get("structured_text_output")
         ),

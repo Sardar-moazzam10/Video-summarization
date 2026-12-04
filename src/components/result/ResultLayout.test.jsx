@@ -30,3 +30,31 @@ test('overall summaries show no keyword coverage block', () => {
   renderResult({ selected_keywords: [], highlight_segments: [] });
   expect(screen.queryByTestId('keyword-coverage')).not.toBeInTheDocument();
 });
+
+test('a chapter plays where its moment sits in the highlight video, and a cut moment is not clickable', () => {
+  // Real case: chapter "08:19" of the original seeked the 322 s highlight video to its end.
+  const onSeek = jest.fn();
+  render(
+    <ResultLayout
+      mergeId="job-1"
+      resultData={{ highlight_segments: [] }}
+      richOutput={{ chapters: [
+        { title: 'Network Edge', text: 'a', timestamp_seconds: 0, timestamp_label: '00:00', highlight_seconds: 0 },
+        { title: 'Process Called', text: 'b', timestamp_seconds: 499, timestamp_label: '08:19', highlight_seconds: 273 },
+        { title: 'Left Out', text: 'c', timestamp_seconds: 600, timestamp_label: '10:00', highlight_seconds: null },
+      ] }}
+      summary="A summary."
+      metadata={{}}
+      isFinal
+      videoUrl="http://localhost/video.mp4"
+      videoIds={['abcdefghijk']}
+      onBack={() => {}}
+      onSeek={onSeek}
+    />,
+  );
+  const jump = screen.getAllByRole('button', { name: /Process Called/ });
+  jump[0].click();
+  expect(onSeek).toHaveBeenLastCalledWith(273);
+  expect(screen.queryAllByRole('button', { name: /8:19/ })).toHaveLength(0);
+  expect(screen.queryAllByRole('button', { name: /Left Out/ })).toHaveLength(0);
+});
