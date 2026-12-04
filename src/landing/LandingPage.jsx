@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getSourceLimit, useSourceLimit } from '../utils/sourceSelection.js';
 import { currentUser } from '../utils/session.js';
+import { LEAVE_PAGE_NOTE } from '../utils/activeJob.js';
 import './landing.css';
 
 // The larger of the two per-type limits: the most any summary can combine.
@@ -68,7 +69,7 @@ const faq = () => [
   ['Can I trust the summaries?', 'Summaries are checked against the transcript, so names, facts and quotes come from what was actually said.'],
   ['What if a video has no captions?', 'The transcript is recovered from the audio, including non-English speech.'],
   ['Can I publish what I create?', 'Everything starts as a private preview. Export and publishing unlock only when the source rights allow it.'],
-  ['How long does it take?', 'A few minutes for a typical summary. You can leave the page and find it in your Library when it finishes.'],
+  ['How long does it take?', `A few minutes for a typical summary. ${LEAVE_PAGE_NOTE}`],
 ];
 
 /* ---------- hooks ---------- */

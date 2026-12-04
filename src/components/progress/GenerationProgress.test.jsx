@@ -26,3 +26,9 @@ test('shows the topic and the back button works', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Back to search' }));
   expect(onBack).toHaveBeenCalledTimes(1);
 });
+
+test('tells the user they can leave, since the job keeps running without the page', () => {
+  render(<GenerationProgress percent={5} stepIndex={0} message="m" topic="" onBack={() => {}} />);
+  expect(screen.getByText(/You can leave this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Keep this tab open/)).toBeNull();
+});

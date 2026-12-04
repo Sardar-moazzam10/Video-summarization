@@ -1,4 +1,5 @@
 import React from 'react';
+import { LEAVE_PAGE_NOTE } from '../../utils/activeJob.js';
 import { PROGRESS_STEPS } from '../../utils/progressState.js';
 import './generation-progress.css';
 
@@ -22,7 +23,7 @@ export default function GenerationProgress({
       <header className="vf-gen-head">
         <div>
           <h1 id="vf-gen-title">{title}</h1>
-          <p>{topic ? <>Topic: <b>“{topic}”</b> · </> : null}Keep this tab open. The page updates on its own.</p>
+          <p>{topic ? <>Topic: <b>“{topic}”</b> · </> : null}{LEAVE_PAGE_NOTE}</p>
         </div>
         <button type="button" className="vf-gen-back" onClick={onBack}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>

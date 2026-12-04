@@ -3,6 +3,9 @@
 const KEY = 'vf-active-job';
 export const ACTIVE_JOB_EVENT = 'vf-active-job';
 
+// The one promise we make about a running summary, shown wherever it comes up.
+export const LEAVE_PAGE_NOTE = 'You can leave this page. We keep working, and your summary will be in your Library.';
+
 const currentUsername = () => {
   try { return JSON.parse(localStorage.getItem('user'))?.username || null; } catch { return null; }
 };
