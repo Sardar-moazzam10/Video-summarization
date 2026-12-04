@@ -56,3 +56,19 @@ test('keeps polling while the scorecard is still running and shows the scores wh
   expect(authenticatedFetch.mock.calls.length).toBeGreaterThanOrEqual(4);
   expect(onData).toHaveBeenLastCalledWith(expect.objectContaining({ summary_score: 64, video_score: 93.8 }));
 });
+
+test('a summary without a highlight video shows no empty video score and no developer text', async () => {
+  // check_b as stored for summaries made before the backend returned a code.
+  authenticatedFetch.mockImplementation(() => respond({
+    evaluation_state: 'completed', summary_score: 76, video_score: null,
+    check_a: { verdict: 'GOOD — summary faithfully captures the video' },
+    check_b: { verdict: 'No clips provided — pass --clips-file to evaluate the video' },
+  }));
+
+  render(<QualityPanel mergeId="job-1" />);
+  await act(async () => { for (let k = 0; k < 6; k += 1) await Promise.resolve(); });
+
+  expect(screen.getByText('AI Summary')).toBeInTheDocument();
+  expect(screen.queryByText('Clip Evidence')).toBeNull();
+  expect(screen.queryByText(/clips-file/)).toBeNull();
+});

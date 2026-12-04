@@ -182,6 +182,10 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
 
   const a = data.check_a || {};
   const b = data.check_b || {};
+  // No highlight video means nothing to check yet; showing an empty score
+  // (or the evaluator's reason) would only add noise next to the
+  // "Generate Video Highlights" button.
+  const videoChecked = data.video_score !== null && data.video_score !== undefined;
   const aLlm = a.llm_judge || {};
   const bLlm = b.llm_judge || {};
 
@@ -206,17 +210,19 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
           sublabel="source transcript coverage"
           score={data.summary_score}
         />
-        <ScoreDial
-          label="Clip Evidence"
-          sublabel="supports summary points"
-          score={data.video_score}
-        />
+        {videoChecked && (
+          <ScoreDial
+            label="Clip Evidence"
+            sublabel="supports summary points"
+            score={data.video_score}
+          />
+        )}
       </div>
 
       {/* Per-score verdicts */}
       <div style={panelStyles.verdicts}>
         {a.verdict && <p style={panelStyles.verdict}><b style={{ color: scoreColor(data.summary_score) }}>Summary:</b> {a.verdict}</p>}
-        {b.verdict && <p style={panelStyles.verdict}><b style={{ color: scoreColor(data.video_score) }}>Video:</b> {b.verdict}</p>}
+        {videoChecked && b.verdict && <p style={panelStyles.verdict}><b style={{ color: scoreColor(data.video_score) }}>Video:</b> {b.verdict}</p>}
       </div>
 
       {/* Detailed findings only appear when detailed analysis is available */}

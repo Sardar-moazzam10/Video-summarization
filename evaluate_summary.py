@@ -344,8 +344,10 @@ async def check_b_video_summary_match(summary_text: str, clips: List[Dict],
     """Do the generated highlight clips represent the summary? (expect ~100%)"""
     clips_text = _clips_to_text(clips)
     if not clips:
+        # A code, not a sentence: the app shows this result to end users, and
+        # the command-line hint below means nothing to them.
         return {"name": "Video↔Summary match (clips vs summary)", "score": None,
-                "verdict": "No clips provided — pass --clips-file to evaluate the video",
+                "verdict": "", "not_evaluated": "no_clips",
                 "keyword_coverage": None, "semantic_coverage": None, "llm_judge": None}
 
     # Keywords of the SUMMARY should appear in the clips' transcripts
@@ -415,7 +417,10 @@ async def evaluate(transcript_segments: List[Dict], summary_text: str,
 def _print_check(c: Dict) -> None:
     print(f"\n  ── {c['name']} ──")
     s = c["score"]
-    print(f"     SCORE: {s if s is not None else 'N/A'}%   →   {c['verdict']}")
+    verdict = c["verdict"]
+    if c.get("not_evaluated") == "no_clips":
+        verdict = "No clips provided — pass --clips-file to evaluate the video"
+    print(f"     SCORE: {s if s is not None else 'N/A'}%   →   {verdict}")
 
     kw = c.get("keyword_coverage")
     if kw and kw.get("score") is not None:
