@@ -59,7 +59,7 @@ export default function ReelStudioPage() {
           return;
         }
         // Remembered while it runs, so leaving this page keeps the way back.
-        setActiveJob(jobId);
+        setActiveJob(jobId, { state: 'running', percent: data.progress_percent || 0, step: progressStepIndex(data.status) });
         setJob((j) => ({
           phase: 'running',
           queued: data.status === 'queued',

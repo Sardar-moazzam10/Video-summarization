@@ -6,7 +6,7 @@ import { extractErrorMessage } from './utils/apiError.js';
 import { getStepStatus, monotonicPercent, nextVisitedStages, progressStepIndex } from './utils/progressState.js';
 import ResultLayout from './components/result/ResultLayout.jsx';
 import GenerationProgress from './components/progress/GenerationProgress.jsx';
-import { clearActiveJob, setActiveJob } from './utils/activeJob.js';
+import { clearActiveJob, getActiveJob, setActiveJob } from './utils/activeJob.js';
 import { saveMergeToHistory } from './utils/mergeHistory.js';
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };
@@ -31,12 +31,18 @@ const MergedPodcastPlayer = () => {
   const navigate = useNavigate();
   const [status, setStatus] = useState('pending');
   const [stage, setStage] = useState('Initializing...');
-  const [progressPercent, setProgressPercent] = useState(0);
+  // A reload or a visit from another page starts from the last progress seen
+  // of this job, not from 0, until the server answers.
+  const [remembered] = useState(() => {
+    const job = getActiveJob();
+    return job?.id === mergeId && job.state === 'running' ? job : null;
+  });
+  const [progressPercent, setProgressPercent] = useState(remembered?.percent || 0);
   // Stages ever seen, so a step badge never regresses to "pending" once shown
   // — see utils/progressState.js for the rewind bug this fixes.
   const [visitedStages, setVisitedStages] = useState(() => new Set());
   // Furthest waiting-screen step reached; it only moves forward.
-  const [stepIndex, setStepIndex] = useState(-1);
+  const [stepIndex, setStepIndex] = useState(remembered?.step ?? -1);
   const [summary, setSummary] = useState('');
   const [audioUrl, setAudioUrl] = useState('');
   const [metadata, setMetadata] = useState(null);
@@ -118,7 +124,11 @@ const MergedPodcastPlayer = () => {
       if (TERMINAL_FAILURE_STATUSES.includes(currentStatus) || currentStatus === 'completed' || currentStatus === 'partial_success') {
         clearActiveJob(mergeId);
       } else {
-        setActiveJob(mergeId);
+        setActiveJob(mergeId, {
+          state: 'running',
+          percent: statusData.progress_percent || 0,
+          step: progressStepIndex(currentStatus),
+        });
       }
 
       if (TERMINAL_FAILURE_STATUSES.includes(currentStatus)) {

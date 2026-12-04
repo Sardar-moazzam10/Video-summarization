@@ -75,6 +75,40 @@ describe('ActiveJobPill', () => {
     expect(getActiveJob()).toBeNull();
   });
 
+  test('after a page switch or reload it shows the last progress seen, never a made-up 0%', () => {
+    setActiveJob('job-1', { state: 'running', percent: 40 });
+    authenticatedFetch.mockImplementation(() => new Promise(() => {})); // server not answered yet
+    renderAt('/history');
+    expect(screen.getByText('40% · Open')).toBeInTheDocument();
+    expect(screen.queryByText(/^0%/)).toBeNull();
+  });
+
+  test('with no progress seen yet it says it is checking, not 0%', () => {
+    setActiveJob('job-1');
+    authenticatedFetch.mockImplementation(() => new Promise(() => {}));
+    renderAt('/history');
+    expect(screen.getByText('Checking… · Open')).toBeInTheDocument();
+  });
+
+  test('a summary that finished stays finished after a reload, without asking the server again', () => {
+    setActiveJob('job-1', { state: 'done', percent: 100 });
+    renderAt('/history');
+    expect(screen.getByText('Your summary is ready')).toBeInTheDocument();
+    expect(authenticatedFetch).not.toHaveBeenCalled();
+  });
+
+  test('progress the summary page saw carries over to the pill', async () => {
+    setActiveJob('job-1');
+    setActiveJob('job-1', { state: 'running', percent: 62 });
+    setActiveJob('job-1', { state: 'running', percent: 30 }); // an older answer never moves it back
+    expect(getActiveJob()).toMatchObject({ state: 'running', percent: 62 });
+    authenticatedFetch.mockImplementation(() => json({ status: 'summarizing', progress_percent: 70 }));
+    renderAt('/history');
+    expect(screen.getByText('62% · Open')).toBeInTheDocument();
+    expect(await screen.findByText('70% · Open')).toBeInTheDocument();
+    expect(getActiveJob()).toMatchObject({ percent: 70 });
+  });
+
   test('a job the server no longer knows is forgotten', async () => {
     setActiveJob('job-1');
     authenticatedFetch.mockImplementation(() => json({}, 404));

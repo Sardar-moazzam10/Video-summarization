@@ -538,3 +538,18 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
     expect(screen.queryByText(/Connection to merge server failed/)).not.toBeInTheDocument();
   });
 });
+
+describe('MergedPodcastPlayer — reload while the summary is running', () => {
+  test('starts from the progress last seen, not 0%, until the server answers', () => {
+    localStorage.setItem('user', JSON.stringify({ username: 'sam' }));
+    localStorage.setItem('vf-active-job', JSON.stringify({
+      id: JOB_ID, username: 'sam', state: 'running', percent: 87, step: 3,
+    }));
+    authenticatedFetch.mockImplementation(() => new Promise(() => {}));
+
+    render(<MergedPodcastPlayer />);
+
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '87');
+    localStorage.clear();
+  });
+});
