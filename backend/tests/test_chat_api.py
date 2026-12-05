@@ -283,3 +283,24 @@ def test_a_follow_up_that_names_a_new_subject_leans_on_its_own_words():
     assert chat_api._follow_up_weight("what about reinforcement learning?") == chat_api.FOLLOW_UP_WEIGHT_NEW_SUBJECT
     assert chat_api._follow_up_weight("why?") == chat_api.FOLLOW_UP_WEIGHT_POINTING_BACK
     assert chat_api._follow_up_weight("and how does it work?") == chat_api.FOLLOW_UP_WEIGHT_POINTING_BACK
+
+
+@pytest.mark.asyncio
+async def test_a_citation_starting_just_before_a_kept_clip_can_still_jump_to_it(mock_job_data):
+    # The transcript passage cited starts at 110 s; the highlight video keeps 120-150 s.
+    job = {**mock_job_data, "video_path": "/media/v.mp4", "highlight_segments": [
+        {"video_id": "vid_abc", "start_time": 120.0, "end_time": 150.0}]}
+    lines = [{"video_id": "vid_abc", "start_time": 110.0, "end_time": 140.0,
+              "text": "Gradient descent minimizes the cost function by taking small steps downhill."}]
+    embedder = MagicMock()
+    embedder.encode = MagicMock(side_effect=lambda t, **kw: np.array([[1.0, 0.0]]) if isinstance(t, list) else np.array([1.0, 0.0]))
+    with _jobs_returning(job), \
+         patch("backend.api.chat._full_transcript_segments", AsyncMock(return_value=lines)), \
+         patch("backend.api.chat.get_sentence_transformer", return_value=embedder), \
+         patch.dict("backend.api.chat._JOB_EMBEDDINGS_CACHE", {}, clear=True):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post("/api/v1/chat/test-chat-job-123/ask",
+                                     json={"question": "What does gradient descent minimize?"})
+    citation = resp.json()["citations"][0]
+    assert citation["timestamp_label"] == "01:50"
+    assert citation["highlight_seconds"] == 0.0

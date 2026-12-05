@@ -419,7 +419,8 @@ async def ask_job_question(
             timestamp_label=_format_timestamp(seg["start_time"]),
             snippet=_clean_snippet(seg["text"], 18),
             score=round(score, 3),
-            highlight_seconds=(highlight_position(vid, seg["start_time"], job.get("highlight_segments") or [])
+            highlight_seconds=(highlight_position(vid, seg["start_time"], job.get("highlight_segments") or [],
+                                                  until_seconds=seg["end_time"])
                                if job.get("video_path") else None),
         ))
 

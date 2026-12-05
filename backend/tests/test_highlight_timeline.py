@@ -46,3 +46,12 @@ def test_result_chapters_carry_their_highlight_position():
     assert "highlight_seconds" not in out["chapters"][2]
     assert "highlight_seconds" not in rich["chapters"][1]   # stored job data untouched
     assert with_highlight_positions(rich, []) is rich         # no video: unchanged
+
+
+def test_a_cited_span_that_runs_into_a_kept_clip_plays_from_that_clip():
+    # A chat answer cites the window 160-190 s; 172 s onward is in the video.
+    assert highlight_position("v", 160.0, CLIPS, until_seconds=190.0) == 108.0
+    # A span wholly cut from the video still has no position (no jump to 500 s).
+    assert highlight_position("v", 400.0, CLIPS, until_seconds=430.0) is None
+    assert highlight_position("v", 100.0, CLIPS, until_seconds=130.0) == 100.0
+

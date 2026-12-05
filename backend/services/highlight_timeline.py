@@ -15,12 +15,15 @@ def _clip_bounds(clip: Dict[str, Any]):
 
 
 def highlight_position(video_id: str, source_seconds: float, clips: Iterable[Dict[str, Any]],
-                       *, next_clip_if_cut: bool = False) -> Optional[float]:
+                       *, next_clip_if_cut: bool = False,
+                       until_seconds: Optional[float] = None) -> Optional[float]:
     """Seconds into the highlight video where `source_seconds` of `video_id` plays.
 
     None when that moment is not in the video. With `next_clip_if_cut`, a cut
     moment maps to the start of the next kept clip of the same source (a chapter
-    starting just before a kept clip still has somewhere to go).
+    starting just before a kept clip still has somewhere to go). With
+    `until_seconds`, the moment is a span: a cut start maps to the first kept
+    clip that begins inside the span (a cited passage that runs into a clip).
     """
     offset = 0.0
     following = None  # (source start, highlight position) of the nearest later clip
@@ -33,7 +36,7 @@ def highlight_position(video_id: str, source_seconds: float, clips: Iterable[Dic
             if start > source_seconds and (following is None or start < following[0]):
                 following = (start, offset)
         offset += end - start
-    if next_clip_if_cut and following is not None:
+    if following is not None and (next_clip_if_cut or (until_seconds is not None and following[0] < until_seconds)):
         return round(following[1], 2)
     return None
 
