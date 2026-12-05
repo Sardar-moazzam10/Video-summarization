@@ -334,6 +334,9 @@ class SummarizationService:
 
         if decision.action == "compress":
             result = self._recursive_summarize(text, target_words, config, depth=0, progress_callback=progress_callback)
+            # Chunks are summarized separately and joined, so two chunks can
+            # restate the same point.
+            result = _policy_dedup(result, embedder=embedder)
 
         elif decision.action == "rewrite":
             # Short enough to keep, but reads like machine-glued fragments.

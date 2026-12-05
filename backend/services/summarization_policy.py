@@ -370,6 +370,14 @@ def clean_text(text: str) -> str:
 MAX_DEDUP_LOSS = 0.50
 
 
+def _is_fragment_of(short: str, full: str) -> bool:
+    words = lambda s: re.findall(r"[a-z0-9']+", s.lower())
+    short_words, full_words = words(short), set(words(full))
+    if not short_words or len(short_words) >= len(full_words):
+        return False
+    return all(w in full_words for w in short_words)
+
+
 def deduplicate_sentences(
     text: str,
     embedder=None,
@@ -397,9 +405,15 @@ def deduplicate_sentences(
 
     kept_idx = [0]
     for i in range(1, len(sentences)):
-        similarity = float(max(vectors[i] @ vectors[j] for j in kept_idx))
-        if similarity < threshold:
+        scores = [float(vectors[i] @ vectors[j]) for j in kept_idx]
+        best = max(range(len(kept_idx)), key=scores.__getitem__)
+        if scores[best] < threshold:
             kept_idx.append(i)
+        elif _is_fragment_of(sentences[kept_idx[best]], sentences[i]):
+            # A model's fragment ("X also has a monkey.") can precede the full
+            # sentence it was cut from; keep the full one, where the fragment stood.
+            # Only for fragments: a longer paraphrase is not more informative.
+            kept_idx[best] = i
 
     result = " ".join(sentences[i] for i in kept_idx)
 

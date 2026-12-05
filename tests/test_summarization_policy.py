@@ -226,3 +226,56 @@ class TestServiceIntegration:
         for connective in ("Additionally,", "Furthermore,", "Moreover,"):
             assert connective not in out, f"{connective} survived into the output"
         assert len(out.split()) > 100, "rewrite destroyed the content"
+
+
+# Job 488b711f (keyword "procrastination") shipped two restatements: BART's
+# per-chunk outputs were joined on the compress path and never deduplicated.
+# The real SBERT scores for the two pairs are 0.92 and 0.82 with the project's SBERT model.
+KEYWORD_SUMMARY = (
+    "A couple of years ago, I decided to write about procrastination. "
+    "I wanted to explain to the non-procrastinators of the world what goes on in the heads of procrastinators. "
+    "The procrastinator's brain also has an Instant Gratification Monkey. "
+    "Both brains have a Rational Decision-Maker in them, but the procrastinator's brain also has an Instant Gratification Monkey. "
+    "This is what I decided to write about on the blog a couple of years ago. "
+    "Thousands of emails came in from all different kinds of people from all over the world."
+)
+
+
+class _PairEmbedder:
+    """Sentences naming the same idea get the same vector; all others are orthogonal."""
+
+    IDEAS = ("Instant Gratification Monkey", "decided to write")
+
+    def encode(self, texts, **kw):
+        import numpy as np
+
+        out = np.zeros((len(texts), len(texts) + len(self.IDEAS)))
+        for i, text in enumerate(texts):
+            idea = next((k for k, phrase in enumerate(self.IDEAS) if phrase in text), None)
+            out[i, idea if idea is not None else len(self.IDEAS) + i] = 1.0
+        return out
+
+
+class TestRestatementsInCompressedSummaries:
+    def test_the_fuller_restatement_is_kept_where_the_first_stood(self):
+        out = deduplicate_sentences(KEYWORD_SUMMARY, embedder=_PairEmbedder())
+        assert out.count("Instant Gratification Monkey") == 1
+        assert "Both brains have a Rational Decision-Maker" in out
+        assert out.index("Rational Decision-Maker") < out.index("Thousands of emails")
+        assert out.count("decided to write") == 1
+        # A longer paraphrase is not a fuller sentence: the opening keeps its subject.
+        assert out.startswith("A couple of years ago, I decided to write about procrastination.")
+
+    def test_compress_path_removes_restatements(self, monkeypatch):
+        from backend.services import summarization_service as svc
+        from backend.services.duration_profiles import get_profile
+
+        service = svc.SummarizationService()
+        monkeypatch.setattr(service, "_recursive_summarize", lambda *a, **k: KEYWORD_SUMMARY)
+        source = " ".join(["procrastination talk words"] * 200)
+        out, decision = service.summarize_with_policy(
+            source, target_words=50, profile=get_profile(1), embedder=_PairEmbedder()
+        )
+        assert decision["action"] == "compress"
+        assert out.count("Instant Gratification Monkey") == 1
+        assert out.count("decided to write") == 1
