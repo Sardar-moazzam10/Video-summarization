@@ -12,6 +12,7 @@ from ..services.transcript_service import (
 )
 from ..core.security import get_current_user, require_role
 from ..core.redis_queue import get_redis_pool
+from ..services.text_normalization import sanitize_summary_text
 
 router = APIRouter(prefix="/api/v1/transcript", tags=["transcript"])
 
@@ -72,17 +73,17 @@ async def summarize_text(request: SummarizeRequest, _user: dict = Depends(get_cu
             cached = await pool.get(cache_key)
             if cached:
                 cached_text = cached.decode("utf-8") if isinstance(cached, bytes) else str(cached)
-                return {"summary": cached_text}
+                return {"summary": sanitize_summary_text(cached_text)}
     except Exception:
         pass
 
     service = await get_transcript_service()
-    summary = await asyncio.to_thread(
+    summary = sanitize_summary_text(await asyncio.to_thread(
         service.summarize,
         request.text,
         max_length=request.max_length,
         min_length=request.min_length
-    )
+    ))
 
     if pool is not None and cache_key is not None and summary:
         try:
