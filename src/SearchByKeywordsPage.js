@@ -19,6 +19,32 @@ import KeywordIdeas from './components/ui/KeywordIdeas.jsx';
 const getVideoId = (video) =>
   video?.id?.videoId || video?.id || (typeof video === 'string' ? video : '');
 
+/**
+ * A short summary of one video's transcript. Throws on failure, so a failure is
+ * never kept as if it were the summary; resolves to null when aborted.
+ */
+export const fetchVideoSummary = async (transcriptText, signal) => {
+  let response;
+  try {
+    response = await authenticatedFetch(`${API_BASE_URL}/api/v1/transcript/summarize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: transcriptText }),
+      signal,
+    });
+  } catch (err) {
+    if (err.name === 'AbortError') return null;
+    throw new Error('Could not reach the server. Check your connection and try again.');
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const fallback = 'The summary could not be created. Please try again.';
+    // A 4xx detail is written for users; a 5xx body is server internals.
+    throw new Error(response.status >= 500 ? fallback : extractErrorMessage(data, fallback));
+  }
+  return data.summary || 'No summary available.';
+};
+
 // Safe timestamp formatter preventing RangeError on NaN/invalid values
 const formatMatchTime = (seconds) => {
   const s = Number(seconds);
@@ -56,6 +82,7 @@ const SearchByKeywordsPage = () => {
   const [results, setResults] = useState([]);
   const [expandedSummaries, setExpandedSummaries] = useState({});
   const [summaryLoading, setSummaryLoading] = useState({});
+  const [summaryErrors, setSummaryErrors] = useState({});
   const [selectedVideos, setSelectedVideos] = useState(() => {
     try {
       const saved = sessionStorage.getItem('keywordSelectedVideos');
@@ -101,27 +128,6 @@ const SearchByKeywordsPage = () => {
       setResults(JSON.parse(savedResults));
     }
   }, [urlQuery]);
-
-  const fetchSummary = async (transcriptText, signal) => {
-    try {
-      const response = await authenticatedFetch(`${API_BASE_URL}/api/v1/transcript/summarize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: transcriptText }),
-        signal,
-      });
-      if (!response.ok) {
-        console.error('Summary request failed:', response.status);
-        return 'Summary generation failed.';
-      }
-      const data = await response.json();
-      return data.summary || 'No summary available.';
-    } catch (err) {
-      if (err.name === 'AbortError') return null;
-      console.error('Summary error:', err);
-      return 'Summary generation failed.';
-    }
-  };
 
   // Auto-run search when navigated via URL param (NOT from history — history just pre-fills)
   useEffect(() => {
@@ -302,10 +308,15 @@ const SearchByKeywordsPage = () => {
       return;
     }
 
+    loadSummary(index);
+  };
+
+  const loadSummary = async (index) => {
     const result = results[index];
     if (!result || result.summary || summaryLoading[index]) return;
     const videoId = getVideoId(result.video);
 
+    setSummaryErrors((prev) => ({ ...prev, [index]: null }));
     setSummaryLoading((prev) => ({ ...prev, [index]: true }));
     const abortController = new AbortController();
     summaryAbortControllersRef.current[index] = abortController;
@@ -320,7 +331,7 @@ const SearchByKeywordsPage = () => {
         transcriptText = transcript.map((e) => e.text).join(' ');
       }
       
-      const summary = await fetchSummary(transcriptText, abortController.signal);
+      const summary = await fetchVideoSummary(transcriptText, abortController.signal);
       if (summary === null) return; // aborted
       
       setResults((prev) => {
@@ -336,7 +347,10 @@ const SearchByKeywordsPage = () => {
         return next;
       });
     } catch(err) {
-      if (err.name !== 'AbortError') console.error('Summary toggle error', err);
+      if (err.name !== 'AbortError') {
+        console.error('Video summary failed:', err);
+        setSummaryErrors((prev) => ({ ...prev, [index]: err.message || 'The summary could not be created. Please try again.' }));
+      }
     } finally {
       setSummaryLoading((prev) => ({ ...prev, [index]: false }));
       delete summaryAbortControllersRef.current[index];
@@ -644,11 +658,16 @@ const SearchByKeywordsPage = () => {
                   animate={{ opacity: 1, height: 'auto' }}
                   className="kw-summary-wrap"
                 >
-                  <p className="kw-summary-text">
+                  <p className="kw-summary-text" role={summaryErrors[index] ? 'alert' : undefined}>
                     {summaryLoading[index]
                       ? 'Generating summary…'
-                      : result.summary || 'No summary available.'}
+                      : summaryErrors[index] || result.summary || 'No summary available.'}
                   </p>
+                  {summaryErrors[index] && !summaryLoading[index] && (
+                    <button type="button" className="kw-summary-toggle" onClick={() => loadSummary(index)}>
+                      Try again
+                    </button>
+                  )}
                 </motion.div>
               )}
             </motion.div>
