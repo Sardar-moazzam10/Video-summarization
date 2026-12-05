@@ -38,7 +38,7 @@ async def get_transcript(
     Uses 3-tier fallback: YouTube API → yt-dlp → Whisper.
     When fast_search=True, uses fast English-only caption path without fallback or audio processing.
     """
-    from ..services.transcript_service import CaptionsUnreachable
+    from ..services.transcript_service import CaptionsUnreachable, VideoUnavailableError
     # Anything else would be tried against YouTube, yt-dlp and Whisper in turn.
     if not is_video_id(extract_video_id(videoId or "")):
         raise HTTPException(status_code=400, detail="That isn't a YouTube link or video ID.")
@@ -54,6 +54,8 @@ async def get_transcript(
             status_code=503,
             detail="YouTube didn't answer for this video right now. Try again in a minute.",
         )
+    except VideoUnavailableError:
+        raise HTTPException(status_code=404, detail="This video doesn't exist or was removed from YouTube.")
 
     if not result:
         raise HTTPException(
@@ -153,7 +155,7 @@ async def compile_highlights(request: CompileRequest, _user: dict = Depends(get_
 
     video_id = extract_video_id(request.video_id)
 
-    from ..services.transcript_service import CaptionsUnreachable
+    from ..services.transcript_service import CaptionsUnreachable, VideoUnavailableError
     service = await get_transcript_service()
     try:
         result = await service.get_transcript(video_id)
@@ -162,6 +164,8 @@ async def compile_highlights(request: CompileRequest, _user: dict = Depends(get_
             status_code=503,
             detail="YouTube didn't answer for this video right now. Try again in a minute.",
         )
+    except VideoUnavailableError:
+        raise HTTPException(status_code=404, detail="This video doesn't exist or was removed from YouTube.")
 
     if not result or not result.get("transcript"):
         raise HTTPException(

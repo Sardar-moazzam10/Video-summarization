@@ -23,7 +23,7 @@ class _Collection:
 def service(monkeypatch):
     monkeypatch.setattr(ts, "append_event", AsyncMock(), raising=False)
     svc = TranscriptService({"transcripts": _Collection()})
-    monkeypatch.setattr(svc, "_fetch_youtube_api", lambda vid: None)
+    monkeypatch.setattr(svc, "_fetch_youtube_api", lambda vid, *_a: None)
     monkeypatch.setattr(svc, "_fetch_ytdlp", lambda vid: None)
     import backend.services.media_probe as probe
     monkeypatch.setattr(probe, "get_video_duration_seconds", lambda vid: 2099.0)

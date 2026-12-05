@@ -34,7 +34,7 @@ from datetime import datetime
 from typing import Awaitable, Callable, Optional, List
 
 from youtube_transcript_api import YouTubeTranscriptApi
-from youtube_transcript_api._errors import NoTranscriptFound, RequestBlocked, YouTubeRequestFailed
+from youtube_transcript_api._errors import NoTranscriptFound, RequestBlocked, VideoUnavailable, YouTubeRequestFailed
 
 # Keyword search's caption check gives up after this long.
 FAST_CAPTION_TIMEOUT_SECONDS = 12.0
@@ -43,6 +43,11 @@ FAST_CAPTION_TIMEOUT_SECONDS = 12.0
 class CaptionsUnreachable(Exception):
     """YouTube could not be asked about this video's captions (blocked, failed or
     too slow). Not the same as the video having none: it may well have them."""
+
+
+class VideoUnavailableError(Exception):
+    """YouTube says the video does not exist or was removed. Every other source
+    (subtitles, audio) reads the same video, so there is nothing left to try."""
 
 
 def _youtube_proxy_url() -> str:
@@ -562,14 +567,17 @@ class TranscriptService:
         if transcript is None:
             if progress_cb:
                 await progress_cb(f"Checking YouTube captions for {video_id}...")
+            yt_outcome: dict = {}
             try:
                 transcript = await asyncio.wait_for(
-                    asyncio.to_thread(self._fetch_youtube_api, video_id), timeout=25.0
+                    asyncio.to_thread(self._fetch_youtube_api, video_id, 2, yt_outcome), timeout=25.0
                 )
             except asyncio.TimeoutError:
                 transcript = None
                 print(f"[Transcript] YouTube caption provider timed out for {video_id}")
             source = "youtube_api"
+            if yt_outcome.get("video_unavailable"):
+                raise VideoUnavailableError(video_id)
         await append_event(
             source_id=video_id,
             operation="caption_read",
@@ -887,6 +895,11 @@ class TranscriptService:
 
             except Exception as e:
                 self._note_youtube_block(e, outcome)
+                if isinstance(e, VideoUnavailable):
+                    print(f"[Transcript] YouTube API: {video_id} does not exist or was removed")
+                    if outcome is not None:
+                        outcome["video_unavailable"] = True
+                    return None
                 err_str = str(e).lower()
                 if "subtitles are disabled" in err_str or "no transcript" in err_str or "transcriptsdisabled" in err_str or "could not retrieve a transcript" in err_str:
                     print(f"[Transcript] YouTube API: captions unavailable for {video_id} ({e.__class__.__name__}), skipping retries")
@@ -1401,6 +1414,19 @@ class TranscriptService:
                 return ready_result(transcript, "caption_ready", "youtube_api")
         except Exception as exc:
             print(f"[Preflight] YouTube API check failed for {video_id}: {type(exc).__name__}: {exc}")
+        if yt_outcome.get("video_unavailable"):
+            return {
+                "video_id": video_id,
+                "source_id": video_id,
+                "status": "video_unavailable",
+                "ready": False,
+                "method": "youtube_api",
+                "time_seconds": round(time.perf_counter() - t0, 3),
+                "error": "This video doesn't exist or was removed from YouTube.",
+                "error_code": "VIDEO_UNAVAILABLE",
+                "detected_language": None,
+                "supported_languages": ["en"],
+            }
 
         # 3. Fast yt-dlp subtitle check (bounded timeout)
         try:
