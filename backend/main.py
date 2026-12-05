@@ -212,7 +212,7 @@ def request_counts_toward_rate_limit(path: str, method: str) -> bool:
     counts, or an anonymous caller could drive unlimited yt-dlp/Whisper work."""
     if method == "OPTIONS":
         return False
-    if path.startswith("/api/v1/transcript/"):
+    if path.startswith("/api/v1/transcript/") and method == "GET":
         return False
     if path.startswith("/api/v1/merge/") and method == "GET":
         return path.rstrip("/").endswith(_MERGE_EXPENSIVE_GET_SUFFIXES)
