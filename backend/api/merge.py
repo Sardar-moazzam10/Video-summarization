@@ -922,6 +922,7 @@ async def get_job_status(
             active_source=job.active_source,
             elapsed_seconds=job.elapsed_seconds,
             transcript_preflight=job.transcript_preflight,
+            origin=getattr(job, "origin", None),
             has_video_ready=bool(getattr(job, "video_path", None)),
             manifest_version=(job.evidence_manifest or {}).get("manifest_version"),
             **output_state,
@@ -945,6 +946,7 @@ async def get_job_status(
         active_source=job_data.get("active_source"),
         elapsed_seconds=job_data.get("elapsed_seconds"),
         transcript_preflight=job_data.get("transcript_preflight"),
+        origin=job_data.get("origin"),
         has_video_ready=bool(job_data.get("video_path")),
         manifest_version=(job_data.get("evidence_manifest") or {}).get("manifest_version"),
         **output_state,
@@ -2621,7 +2623,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
             if not getattr(job, "allow_partial_sources", False):
                 err_detail = {
                     "error_code": "TRANSCRIPT_UNAVAILABLE_FOR_SOURCES",
-                    "message": f"Transcript recovery failed for {len(unavailable_ids)} of {len(requested_ids)} selected videos.",
+                    "message": sources_unavailable_message(len(unavailable_ids), len(requested_ids)),
                     "requested_video_ids": requested_ids,
                     "ready_video_ids": ready_ids,
                     "unavailable_video_ids": unavailable_ids,
@@ -3923,6 +3925,15 @@ def no_transcripts_message() -> str:
             "Please try again later."
         )
     return "Could not fetch any transcripts"
+
+
+def sources_unavailable_message(unavailable: int, requested: int) -> str:
+    """Why a multi-video summary stopped; a caption block is named, as for one video."""
+    from ..services.transcript_service import TranscriptService
+
+    if TranscriptService._youtube_block_active():
+        return no_transcripts_message()
+    return f"Transcript recovery failed for {unavailable} of {requested} selected videos."
 
 
 async def fetch_transcripts_with_segments(
