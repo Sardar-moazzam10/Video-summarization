@@ -100,34 +100,34 @@ const SignupPage = () => {
         <form className="auth-form" onSubmit={handleSubmit}>
           {/* Full name (optional) */}
           <div className="auth-field">
-            <label className="auth-label">Full Name <span className="auth-optional">(optional)</span></label>
+            <label className="auth-label" htmlFor="auth-name">Full Name <span className="auth-optional">(optional)</span></label>
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" strokeWidth="2">
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
               </svg>
-              <input type="text" name="name" placeholder="John Doe"
+              <input id="auth-name" type="text" name="name" autoComplete="name" placeholder="John Doe"
                 value={formData.name} onChange={handleChange} />
             </div>
           </div>
 
           {/* Email */}
           <div className="auth-field">
-            <label className="auth-label">Email</label>
+            <label className="auth-label" htmlFor="auth-email">Email</label>
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" strokeWidth="2">
                 <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
                 <polyline points="22,6 12,13 2,6"/>
               </svg>
-              <input type="email" name="email" placeholder="john@example.com"
+              <input id="auth-email" type="email" name="email" autoComplete="email" placeholder="john@example.com"
                 value={formData.email} onChange={handleChange} required />
             </div>
           </div>
 
           {/* Password with eye toggle + strength meter */}
           <div className="auth-field">
-            <label className="auth-label">Password</label>
+            <label className="auth-label" htmlFor="auth-password">Password</label>
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" strokeWidth="2">
@@ -135,8 +135,10 @@ const SignupPage = () => {
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
               </svg>
               <input
+                id="auth-password"
                 type={showPassword ? 'text' : 'password'}
                 name="password"
+                autoComplete="new-password"
                 placeholder="Create a strong password"
                 value={formData.password}
                 onChange={handleChange}

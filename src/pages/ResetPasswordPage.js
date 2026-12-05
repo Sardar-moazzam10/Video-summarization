@@ -83,11 +83,13 @@ const ResetPasswordPage = () => {
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="auth-field">
-            <label className="auth-label">New Password</label>
+            <label className="auth-label" htmlFor="auth-new-password">New Password</label>
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
               <input
+                id="auth-new-password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
                 placeholder="Enter new password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -105,11 +107,13 @@ const ResetPasswordPage = () => {
           </div>
 
           <div className="auth-field">
-            <label className="auth-label">Confirm Password</label>
+            <label className="auth-label" htmlFor="auth-confirm-password">Confirm Password</label>
             <div className="auth-input-wrap">
               <svg className="auth-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
               <input
+                id="auth-confirm-password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
                 placeholder="Confirm new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
