@@ -65,7 +65,7 @@ def test_the_route_answers_503_with_a_plain_message():
     app.dependency_overrides[get_current_user] = lambda: {"sub": "u", "role": "user", "username": "u"}
     try:
         with patch.object(route, "get_transcript_service", AsyncMock(return_value=svc)):
-            r = TestClient(app).get("/api/v1/transcript", params={"videoId": "vid", "fast_search": True})
+            r = TestClient(app).get("/api/v1/transcript", params={"videoId": "arj7oStGLkU", "fast_search": True})
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 503

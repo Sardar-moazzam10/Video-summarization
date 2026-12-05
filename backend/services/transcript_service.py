@@ -266,6 +266,10 @@ _YT_PATTERNS = [
 _BARE_ID_PATTERN = re.compile(r'^[a-zA-Z0-9_-]{11}$')
 
 
+def is_video_id(text: str) -> bool:
+    return bool(_BARE_ID_PATTERN.match(text or ""))
+
+
 # Whisper decodes text even for non-speech audio (rain, music) and its own gate
 # (no_speech_prob > 0.6 AND avg_logprob < -1.0) misses most of it. Measured on
 # whisper-base with the production chunking path (2026-11-17):

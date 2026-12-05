@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from ..services.transcript_service import (
     get_transcript_service,
     extract_video_id,
+    is_video_id,
 )
 from ..core.security import get_current_user, require_role
 from ..core.redis_queue import get_redis_pool
@@ -38,6 +39,9 @@ async def get_transcript(
     When fast_search=True, uses fast English-only caption path without fallback or audio processing.
     """
     from ..services.transcript_service import CaptionsUnreachable
+    # Anything else would be tried against YouTube, yt-dlp and Whisper in turn.
+    if not is_video_id(extract_video_id(videoId or "")):
+        raise HTTPException(status_code=400, detail="That isn't a YouTube link or video ID.")
     service = await get_transcript_service()
     try:
         result = await service.get_transcript(
