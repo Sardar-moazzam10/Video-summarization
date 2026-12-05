@@ -20,9 +20,12 @@ class Settings(BaseSettings):
     # =====================================================
     # SECURITY (CRITICAL)
     # =====================================================
+    # repr=False on every secret: the settings object ends up in error messages
+    # and logs, and its repr must not carry keys or passwords there.
     SECRET_KEY: str = Field(
         default_factory=lambda: secrets.token_urlsafe(32),
-        description="JWT signing key - MUST set in production"
+        description="JWT signing key - MUST set in production",
+        repr=False,
     )
     JWT_ALGORITHM: str = "HS256"
     # Short on purpose: the browser renews it with the refresh token (7 days, revocable).
@@ -46,15 +49,15 @@ class Settings(BaseSettings):
     # =====================================================
     # DATABASE & CACHE
     # =====================================================
-    MONGODB_URI: str = "mongodb://localhost:27017/"
+    MONGODB_URI: str = Field(default="mongodb://localhost:27017/", repr=False)
     MONGODB_DATABASE: str = "video-summarizer"
 
     # Redis Queue (ARQ background job worker)
     REDIS_HOST: str = "localhost"
     REDIS_PORT: int = 6379
     REDIS_DB: int = 0
-    REDIS_PASSWORD: Optional[str] = None
-    REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_PASSWORD: Optional[str] = Field(default=None, repr=False)
+    REDIS_URL: str = Field(default="redis://localhost:6379/0", repr=False)
     REDIS_QUEUE_ENABLED: bool = True
 
     # =====================================================
@@ -63,7 +66,7 @@ class Settings(BaseSettings):
     MAIL_SERVER: str = "smtp.gmail.com"
     MAIL_PORT: int = 587
     MAIL_USERNAME: str = ""
-    MAIL_PASSWORD: str = ""
+    MAIL_PASSWORD: str = Field(default="", repr=False)
 
     # =====================================================
     # LOCAL LLM (Ollama — free, no API key needed)
@@ -98,7 +101,7 @@ class Settings(BaseSettings):
     NODE_PATH: str = ""
     # Kept under the existing name for compatibility with current .env files.
     # YouTube search is performed server-side so this key is never sent to browsers.
-    REACT_APP_YOUTUBE_API_KEY: str = ""
+    REACT_APP_YOUTUBE_API_KEY: str = Field(default="", repr=False)
     # New (uncached) YouTube searches one user may run per UTC day. Each costs
     # 100 of the 10,000 daily quota units all users share; repeats are free.
     YOUTUBE_SEARCHES_PER_USER_PER_DAY: int = Field(default=30, ge=1)
@@ -162,7 +165,7 @@ class Settings(BaseSettings):
     # Optional proxy (http://user:pass@host:port) for YouTube caption and metadata
     # requests only. Blank = connect directly. Never used for video/audio downloads,
     # which are large and usually billed per GB on proxy plans.
-    YOUTUBE_PROXY_URL: str = ""
+    YOUTUBE_PROXY_URL: str = Field(default="", repr=False)
     # Netscape cookies file for yt-dlp. Empty = cookies.txt in the repo root.
     YT_COOKIES_PATH: str = ""
 
@@ -283,7 +286,7 @@ class Settings(BaseSettings):
     # =====================================================
     # Authenticates model downloads. Anonymous pulls share a per-IP quota and
     # start returning 429 once it is exhausted; an authenticated pull does not.
-    HF_TOKEN: str = ""
+    HF_TOKEN: str = Field(default="", repr=False)
 
     # =====================================================
     # RIGHTS & PUBLICATION
