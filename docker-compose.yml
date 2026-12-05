@@ -26,7 +26,6 @@ services:
       - "8000:8000"
     environment:
       <<: [*mongo-env, *redis-env]
-      SEPARATE_OUTPUT_WORKERS_ENABLED: "true"
     depends_on:
       mongo:
         condition: service_healthy
@@ -39,8 +38,13 @@ services:
       retries: 5
       start_period: 120s # ~2 GB of models load on cold start
 
+  # Manifest-first output workers: opt-in (`--profile output-workers`, plus
+  # SEPARATE_OUTPUT_WORKERS_ENABLED=true in .env so app and merge-worker agree).
+  # Their text output has no chapters, quotes or action steps yet, so the
+  # default runs both outputs inside the merge worker.
   text-worker:
     <<: *app-common
+    profiles: ["output-workers"]
     command: ["python", "-m", "backend.workers.text_worker"]
     restart: unless-stopped
     environment: *mongo-env
@@ -50,6 +54,7 @@ services:
 
   video-worker:
     <<: *app-common
+    profiles: ["output-workers"]
     command: ["python", "-m", "backend.workers.video_worker"]
     restart: unless-stopped
     environment: *mongo-env
