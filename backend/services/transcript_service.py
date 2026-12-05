@@ -34,7 +34,7 @@ from datetime import datetime
 from typing import Awaitable, Callable, Optional, List
 
 from youtube_transcript_api import YouTubeTranscriptApi
-from youtube_transcript_api._errors import RequestBlocked, YouTubeRequestFailed
+from youtube_transcript_api._errors import NoTranscriptFound, RequestBlocked, YouTubeRequestFailed
 
 # Keyword search's caption check gives up after this long.
 FAST_CAPTION_TIMEOUT_SECONDS = 12.0
@@ -754,29 +754,20 @@ class TranscriptService:
             _ytt = make_transcript_api()
             transcript_list = _ytt.list(video_id)
 
-            # Strategy 1: Manual English (including dialect codes)
-            try:
-                fetched = transcript_list.find_manually_created_transcript(
-                    ["en", "en-US", "en-GB", "en-CA", "en-AU", "en-IN"]
-                ).fetch()
-                normalized = self._normalize_transcript(fetched)
+            # Manual English first, then auto-generated. Only "no such track" moves on:
+            # a refused download (IpBlocked) must reach the handler below, or a video
+            # with English captions is reported as having none.
+            english = ["en", "en-US", "en-GB", "en-CA", "en-AU", "en-IN"]
+            for kind, find in (("manual", transcript_list.find_manually_created_transcript),
+                               ("auto-generated", transcript_list.find_generated_transcript)):
+                try:
+                    track = find(english)
+                except NoTranscriptFound:
+                    continue
+                normalized = self._normalize_transcript(track.fetch())
                 if normalized:
-                    print(f"[Transcript] Fast search: manual English found for {video_id}")
+                    print(f"[Transcript] Fast search: {kind} English found for {video_id}")
                     return normalized
-            except Exception:
-                pass
-
-            # Strategy 2: Auto-generated English
-            try:
-                fetched = transcript_list.find_generated_transcript(
-                    ["en", "en-US", "en-GB", "en-CA", "en-AU", "en-IN"]
-                ).fetch()
-                normalized = self._normalize_transcript(fetched)
-                if normalized:
-                    print(f"[Transcript] Fast search: auto-generated English found for {video_id}")
-                    return normalized
-            except Exception:
-                pass
 
             # If captions exist but none are English: skip immediately without translation
             langs = [getattr(t, "language_code", str(t)) for t in transcript_list]

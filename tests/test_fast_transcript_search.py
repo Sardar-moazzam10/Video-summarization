@@ -62,13 +62,13 @@ class MockTranscriptList:
         for t in self.transcripts:
             if not t.is_generated and t.language_code in language_codes:
                 return t
-        raise NoTranscriptFound("en", language_codes)
+        raise NoTranscriptFound("en", language_codes, [])
 
     def find_generated_transcript(self, language_codes):
         for t in self.transcripts:
             if t.is_generated and t.language_code in language_codes:
                 return t
-        raise NoTranscriptFound("en", language_codes)
+        raise NoTranscriptFound("en", language_codes, [])
 
 
 @pytest.fixture

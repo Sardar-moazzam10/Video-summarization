@@ -70,3 +70,37 @@ def test_the_route_answers_503_with_a_plain_message():
         app.dependency_overrides.clear()
     assert r.status_code == 503
     assert "YouTube" in r.json()["detail"]
+
+
+def _listing_whose_english_fetch_raises(exc):
+    from youtube_transcript_api._errors import NoTranscriptFound
+    english = MagicMock(language_code="en")
+    english.fetch.side_effect = exc
+    listing = MagicMock()
+    listing.find_manually_created_transcript.side_effect = NoTranscriptFound("vid", ["en"], [])
+    listing.find_generated_transcript.return_value = english
+    listing.__iter__ = lambda self: iter([english])
+    return listing
+
+
+@pytest.mark.asyncio
+async def test_a_block_while_downloading_english_captions_is_unreachable(service):
+    """Reproduced live: the list call succeeded, the caption download was IP-blocked,
+    and the video was reported as having 'non-English captions only (['en'])'."""
+    with patch.object(ts, "YouTubeTranscriptApi") as api:
+        api.return_value.list.return_value = _listing_whose_english_fetch_raises(IpBlocked("vid"))
+        with pytest.raises(CaptionsUnreachable):
+            await service.get_transcript("vid", allow_whisper=False, fast_search=True)
+    assert ts._youtube_blocked_until > 0
+
+
+@pytest.mark.asyncio
+async def test_only_non_english_tracks_is_still_no_captions(service):
+    from youtube_transcript_api._errors import NoTranscriptFound
+    listing = MagicMock()
+    listing.find_manually_created_transcript.side_effect = NoTranscriptFound("vid", ["en"], [])
+    listing.find_generated_transcript.side_effect = NoTranscriptFound("vid", ["en"], [])
+    listing.__iter__ = lambda self: iter([MagicMock(language_code="fr")])
+    with patch.object(ts, "YouTubeTranscriptApi") as api:
+        api.return_value.list.return_value = listing
+        assert await service.get_transcript("vid", allow_whisper=False, fast_search=True) is None
