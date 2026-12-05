@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     # Kept under the existing name for compatibility with current .env files.
     # YouTube search is performed server-side so this key is never sent to browsers.
     REACT_APP_YOUTUBE_API_KEY: str = ""
+    # New (uncached) YouTube searches one user may run per UTC day. Each costs
+    # 100 of the 10,000 daily quota units all users share; repeats are free.
+    YOUTUBE_SEARCHES_PER_USER_PER_DAY: int = Field(default=30, ge=1)
 
     # =====================================================
     # CACHE & STORAGE HYGIENE SETTINGS

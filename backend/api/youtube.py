@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 SEARCH_CACHE_COLLECTION = "youtube_search_cache"
 SEARCH_CACHE_FRESH = timedelta(hours=6)       # a repeated search is answered from the cache
 SEARCH_CACHE_KEEP_SECONDS = 30 * 24 * 3600    # recommendations may reuse older entries
+SEARCH_USAGE_COLLECTION = "youtube_search_usage"
 
 # Shown as recommendations to someone with no searches of their own yet.
 SEED_SEARCH = "Andrew Huberman sleep science"
@@ -68,6 +69,38 @@ async def _search_cache():
     return collection
 
 
+_usage_index_ready = False
+
+
+async def _charge_new_search(user_id: str) -> None:
+    """Take one new search from the user's daily allowance, or refuse with 429.
+
+    Atomic across API processes: the conditional upsert only matches while the
+    count is under the limit; at the limit it collides with the existing row.
+    """
+    global _usage_index_ready
+    if not _cache_enabled():
+        return
+    from pymongo.errors import DuplicateKeyError
+    limit = get_settings().YOUTUBE_SEARCHES_PER_USER_PER_DAY
+    now = datetime.utcnow()
+    collection = (await get_database())[SEARCH_USAGE_COLLECTION]
+    if not _usage_index_ready:
+        await collection.create_index("expires_at", expireAfterSeconds=0)
+        _usage_index_ready = True
+    try:
+        await collection.update_one(
+            {"_id": f"{user_id}:{now:%Y-%m-%d}", "count": {"$lt": limit}},
+            {"$inc": {"count": 1}, "$setOnInsert": {"expires_at": now + timedelta(days=2)}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(429, detail=(
+            f"You've run today's {limit} new YouTube searches. Searches you've already "
+            "run still work, and new ones are available again after midnight UTC."
+        ))
+
+
 async def _cached_items(key: str, max_age: Optional[timedelta]) -> Optional[List[Dict[str, Any]]]:
     """Stored results for this request, or None. max_age=None accepts any stored age."""
     if not _cache_enabled():
@@ -96,11 +129,14 @@ async def _store_items(key: str, q: str, items: List[Dict[str, Any]]) -> None:
 
 
 async def _search(q: str, duration: str, max_results: int, license_val: str, with_rights: bool,
-                  max_age: Optional[timedelta] = SEARCH_CACHE_FRESH) -> Dict[str, Any]:
+                  max_age: Optional[timedelta] = SEARCH_CACHE_FRESH,
+                  charge_user: Optional[str] = None) -> Dict[str, Any]:
     key = _cache_key(q, duration, max_results, license_val, with_rights)
     cached = await _cached_items(key, max_age)
     if cached is not None:
         return {"items": cached}
+    if charge_user:
+        await _charge_new_search(charge_user)
     result = await _search_live(q, duration, max_results, license_val, with_rights)
     await _store_items(key, q, result["items"])
     return result
@@ -122,7 +158,9 @@ async def search_videos(
     is_rights_enabled = include_rights is True
     if hasattr(include_rights, "default"):
         is_rights_enabled = include_rights.default is True
-    return await _search(q, duration, max_results, license_val, is_rights_enabled)
+    user = _user if isinstance(_user, dict) else {}
+    user_id = user.get("user_id") or user.get("sub") or user.get("username")
+    return await _search(q, duration, max_results, license_val, is_rights_enabled, charge_user=user_id)
 
 
 async def _search_live(q: str, duration: str, max_results: int, license_val: str, is_rights_enabled: bool) -> Dict[str, Any]:
