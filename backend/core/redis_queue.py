@@ -104,7 +104,10 @@ async def enqueue_merge_job(job_id: str) -> bool:
 
     try:
         # Pass _job_id to ensure idempotency (no duplicate execution of same job_id)
-        job = await pool.enqueue_job("run_merge_job", job_id, _job_id=job_id)
+        # Same bound job_recovery uses to decide a pending queued job is gone.
+        from ..services.job_recovery import ARQ_QUEUE_WAIT_LIMIT_SECONDS
+        job = await pool.enqueue_job("run_merge_job", job_id, _job_id=job_id,
+                                     _expires=ARQ_QUEUE_WAIT_LIMIT_SECONDS)
         if job:
             logger.info("Job %s successfully enqueued to Redis (arq_id=%s)", job_id, job.job_id)
             return True

@@ -154,6 +154,10 @@ class _FakeJobs:
     @staticmethod
     def _matches(doc, flt):
         for key, cond in flt.items():
+            if key == "$or":
+                if not any(_FakeJobs._matches(doc, branch) for branch in cond):
+                    return False
+                continue
             value = doc.get(key)
             if isinstance(cond, dict):
                 if "$in" in cond and value not in cond["$in"]:

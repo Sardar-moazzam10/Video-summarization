@@ -23,6 +23,13 @@ ARQ_EXECUTION_MODE = "arq_worker"
 ARQ_JOB_TIMEOUT_SECONDS = 1800
 ARQ_ORPHAN_AFTER_SECONDS = ARQ_JOB_TIMEOUT_SECONDS + 300
 
+# A queued job is "pending" with no heartbeat and an updated_at that does not
+# move, so neither says whether it is still alive; the queue does. ARQ is told
+# to drop a job not started within this time (enqueue_merge_job), and the same
+# bound decides when a pending queued job is gone. 10 users x 3 active jobs x
+# 30 min / 2 worker slots is 7.5 h, the worst backlog the launch setup allows.
+ARQ_QUEUE_WAIT_LIMIT_SECONDS = 8 * 3600
+
 # A running job's owner (ARQ worker or in-process task) stamps worker_heartbeat_at
 # every HEARTBEAT_SECONDS for as long as it runs, independent of pipeline stages.
 # A started job with no beat for STALLED_AFTER_SECONDS has lost its owner (crash,
@@ -31,6 +38,29 @@ ARQ_ORPHAN_AFTER_SECONDS = ARQ_JOB_TIMEOUT_SECONDS + 300
 HEARTBEAT_SECONDS = 30
 STALLED_AFTER_SECONDS = 300
 STALL_SWEEP_SECONDS = 60
+
+_PENDING = JobStatus.PENDING.value
+
+
+def _waiting_in_queue(now):
+    """Queued and not yet started, within the time the queue still runs it."""
+    return {"status": _PENDING, "merge_execution_mode": ARQ_EXECUTION_MODE,
+            "worker_heartbeat_at": None,
+            "created_at": {"$gte": now - timedelta(seconds=ARQ_QUEUE_WAIT_LIMIT_SECONDS)}}
+
+
+def live_jobs_filter(user_id, now=None):
+    """A user's jobs that something is still going to run."""
+    now = now or datetime.utcnow()
+    return {
+        "user_id": user_id,
+        "status": {"$in": NON_TERMINAL},
+        "$or": [
+            _waiting_in_queue(now),
+            {"updated_at": {"$gte": now - timedelta(seconds=ARQ_ORPHAN_AFTER_SECONDS)}},
+        ],
+    }
+
 
 async def recover_orphaned_jobs(jobs_collection) -> dict:
     """Resolve process-local workers without disturbing durable output workers.
@@ -42,14 +72,17 @@ async def recover_orphaned_jobs(jobs_collection) -> dict:
     """
     now = datetime.utcnow()
     arq_cutoff = now - timedelta(seconds=ARQ_ORPHAN_AFTER_SECONDS)
+    queue_cutoff = now - timedelta(seconds=ARQ_QUEUE_WAIT_LIMIT_SECONDS)
     # Process-local = not owned by durable output workers, and either not an
-    # ARQ job or an ARQ job whose worker has provably exceeded its hard timeout.
+    # ARQ job or an ARQ job whose worker has provably exceeded its hard timeout,
+    # or that the queue would no longer start.
     process_local_only = {
         "output_execution_mode": {"$ne": "durable_workers"},
         "$or": [
             {"merge_execution_mode": {"$ne": ARQ_EXECUTION_MODE}},
             {"worker_heartbeat_at": {"$lt": arq_cutoff}},
-            {"worker_heartbeat_at": None, "updated_at": {"$lt": arq_cutoff}},
+            {"worker_heartbeat_at": None, "status": {"$ne": _PENDING}, "updated_at": {"$lt": arq_cutoff}},
+            {"worker_heartbeat_at": None, "status": _PENDING, "created_at": {"$lt": queue_cutoff}},
         ],
     }
     preserved, failed = await _resolve_unowned_jobs(
@@ -116,9 +149,10 @@ async def _resolve_unowned_jobs(jobs_collection, scope, now, *, include_pending,
 
 
 async def fail_stalled_jobs(jobs_collection, now=None) -> dict:
-    """Resolve started jobs whose owner stopped beating, whatever ran them.
+    """Resolve started jobs whose owner stopped beating, whatever ran them,
+    and queued jobs the queue will no longer start.
 
-    Pending jobs are left alone: they may be waiting their turn in the queue
+    Other pending jobs are left alone: they are waiting their turn in the queue
     and have no owner beating yet.
     """
     now = now or datetime.utcnow()
@@ -136,7 +170,22 @@ async def fail_stalled_jobs(jobs_collection, now=None) -> dict:
         stage_message="This summary stopped unexpectedly. You can try again.",
         error="WORKER_STALLED: no heartbeat from the job's worker",
     )
-    return {"render_checkpoints_preserved": preserved, "recoverable_failures": failed}
+    expired = await jobs_collection.update_many(
+        {"status": _PENDING, "merge_execution_mode": ARQ_EXECUTION_MODE, "worker_heartbeat_at": None,
+         "created_at": {"$lt": now - timedelta(seconds=ARQ_QUEUE_WAIT_LIMIT_SECONDS)}},
+        {"$set": {
+            "status": JobStatus.ERROR.value,
+            "stage_message": "This summary waited too long to start. Please try again.",
+            "error": "QUEUE_WAIT_EXPIRED: not started within the queue wait limit",
+            "recovery_state": "recoverable_failure", "recoverable": True,
+            "completed_at": now, "updated_at": now,
+            "evaluation_state": "unavailable",
+            "evaluation_error": "Job did not reach a completed summary.",
+            "evaluation_updated_at": now,
+        }},
+    )
+    return {"render_checkpoints_preserved": preserved,
+            "recoverable_failures": failed + expired.modified_count}
 
 
 @asynccontextmanager

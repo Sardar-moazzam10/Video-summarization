@@ -45,7 +45,7 @@ from ..services.duration_profiles import (
 )
 from ..services.media_probe import format_duration, get_durations
 from ..services.job_recovery import (
-    ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL, JobLeaseLost, claim_job_run, job_heartbeat,
+    ARQ_EXECUTION_MODE, JobLeaseLost, claim_job_run, job_heartbeat, live_jobs_filter,
 )
 from ..services.user_messages import friendly_error, friendly_warning, stage_text
 from ..services.transcript_service import extract_video_id, _BARE_ID_PATTERN
@@ -740,10 +740,8 @@ async def create_merge_job(
     # Serialised per user so simultaneous identical POSTs cannot all pass the
     # check before the first insert lands. Process-local: with several API
     # instances the cap is best-effort, the idempotency key still holds per job.
-    # A job that has not reported progress within the worker hard-timeout is dead;
-    # it must not lock its owner out.
-    live_since = datetime.utcnow() - timedelta(seconds=ARQ_ORPHAN_AFTER_SECONDS)
-    live_filter = {"user_id": user_id, "status": {"$in": NON_TERMINAL}, "updated_at": {"$gte": live_since}}
+    # A dead job must not lock its owner out; one waiting in the queue still counts.
+    live_filter = live_jobs_filter(user_id)
     async with _create_lock_for(user_id):
         existing = await jobs_collection.find_one(
             {**live_filter, "request_fingerprint": fingerprint},
