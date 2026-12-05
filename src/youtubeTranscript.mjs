@@ -59,7 +59,8 @@ export const fetchTranscript = async (videoId, options = {}) => {
         // Video has no captions available
         return [];
       }
-      const err = new Error(`Transcript fetch failed with HTTP ${response.status}`);
+      const body = await response.json().catch(() => ({}));
+      const err = new Error(typeof body?.detail === 'string' ? body.detail : `Transcript fetch failed with HTTP ${response.status}`);
       err.status = response.status;
       throw err;
     }
@@ -74,7 +75,8 @@ export const fetchTranscript = async (videoId, options = {}) => {
     return transcript;
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    if (error.status === 401) throw error;
+    // Any HTTP failure but 404 means "could not check", not "no captions".
+    if (error.status) throw error;
 
     if (error.message && (error.message.includes('Failed to fetch') || error.message.includes('NetworkError'))) {
       const netErr = new Error('Backend server is unreachable. Please verify it is running on http://localhost:8000.');

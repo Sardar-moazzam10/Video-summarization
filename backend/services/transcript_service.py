@@ -34,6 +34,15 @@ from datetime import datetime
 from typing import Awaitable, Callable, Optional, List
 
 from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api._errors import RequestBlocked, YouTubeRequestFailed
+
+# Keyword search's caption check gives up after this long.
+FAST_CAPTION_TIMEOUT_SECONDS = 12.0
+
+
+class CaptionsUnreachable(Exception):
+    """YouTube could not be asked about this video's captions (blocked, failed or
+    too slow). Not the same as the video having none: it may well have them."""
 
 
 def _youtube_proxy_url() -> str:
@@ -506,10 +515,13 @@ class TranscriptService:
 
         # Fast search mode: English captions only, zero Whisper/translation/download
         if fast_search:
-            transcript = await asyncio.wait_for(
-                asyncio.to_thread(self._fetch_fast_english_transcript, video_id),
-                timeout=12.0,
-            )
+            try:
+                transcript = await asyncio.wait_for(
+                    asyncio.to_thread(self._fetch_fast_english_transcript, video_id),
+                    timeout=FAST_CAPTION_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError as exc:
+                raise CaptionsUnreachable(video_id) from exc
             if not transcript:
                 return None
 
@@ -736,6 +748,8 @@ class TranscriptService:
           - Never invokes yt-dlp, Whisper, audio download, NLLB, BART, Llama, or FFmpeg.
           - Fails fast on disabled/unavailable subtitles without retries.
         """
+        if self._youtube_block_active():
+            raise CaptionsUnreachable(video_id)
         try:
             _ytt = make_transcript_api()
             transcript_list = _ytt.list(video_id)
@@ -769,7 +783,16 @@ class TranscriptService:
             print(f"[Transcript] Fast search: {video_id} has non-English captions only ({langs}) — skipping without translation")
             return None
 
+        except (RequestBlocked, YouTubeRequestFailed) as e:
+            # YouTube refused or failed the request: the video may well have captions.
+            self._note_youtube_block(e, None)
+            print(f"[Transcript] Fast search: could not ask YouTube about {video_id} ({e.__class__.__name__})")
+            raise CaptionsUnreachable(video_id) from e
         except Exception as e:
+            import requests
+            if isinstance(e, requests.exceptions.RequestException):
+                print(f"[Transcript] Fast search: network error for {video_id} ({e.__class__.__name__})")
+                raise CaptionsUnreachable(video_id) from e
             # TranscriptsDisabled, NoTranscriptFound, VideoUnavailable, etc.
             print(f"[Transcript] Fast search: captions unavailable for {video_id} ({e.__class__.__name__}) — skipping")
             return None

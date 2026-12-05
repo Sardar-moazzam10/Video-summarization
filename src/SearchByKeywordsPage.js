@@ -76,7 +76,7 @@ const SearchByKeywordsPage = () => {
   const [searchProgress, setSearchProgress] = useState({ done: 0, total: 0 });
   const [hasSearched, setHasSearched] = useState(false);
   const [lastSearchedTerm, setLastSearchedTerm] = useState('');
-  const [searchStats, setSearchStats] = useState({ scanned: 0, searchable: 0, skipped: 0, matched: 0 });
+  const [searchStats, setSearchStats] = useState({ scanned: 0, searchable: 0, skipped: 0, unchecked: 0, matched: 0 });
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { query: urlQuery } = useParams();
@@ -154,7 +154,7 @@ const SearchByKeywordsPage = () => {
     setLoading(true);
     setHasSearched(false);
     setLastSearchedTerm(term);
-    setSearchStats({ scanned: 0, searchable: 0, skipped: 0, matched: 0 });
+    setSearchStats({ scanned: 0, searchable: 0, skipped: 0, unchecked: 0, matched: 0 });
 
     try {
       const videos = await fetchVideos(term, { maxResults: 10, includeRights: true });
@@ -176,12 +176,13 @@ const SearchByKeywordsPage = () => {
           if (signal.aborted || criticalError) return;
           const video = videos[nextIndex++];
           const vidId = getVideoId(video);
-          if (!vidId) continue;
 
           let isSearchable = false;
           let isMatch = false;
+          let isUnchecked = false;
 
           try {
+            if (!vidId) continue; // still counted below, so progress reaches the total
             // Live keyword discovery uses fast English native subtitles path (fastSearch: true)
             const transcript = await fetchTranscript(vidId, { signal, allowWhisper: false, fastSearch: true });
             if (signal.aborted || criticalError) return;
@@ -208,7 +209,9 @@ const SearchByKeywordsPage = () => {
                 abortController.abort();
                 return;
               }
-              console.warn(`[Search] Transcript skipped for ${vidId}:`, err.message || err);
+              // YouTube or the server failed: the video may have captions, so it is not "skipped".
+              isUnchecked = Boolean(err.status);
+              console.warn(`[Search] Transcript not checked for ${vidId}:`, err.message || err);
             }
           } finally {
             if (!signal.aborted && !criticalError) {
@@ -217,7 +220,8 @@ const SearchByKeywordsPage = () => {
                 ...prev,
                 scanned: prev.scanned + 1,
                 searchable: prev.searchable + (isSearchable ? 1 : 0),
-                skipped: prev.skipped + (isSearchable ? 0 : 1),
+                skipped: prev.skipped + (isSearchable || isUnchecked ? 0 : 1),
+                unchecked: (prev.unchecked || 0) + (isUnchecked ? 1 : 0),
                 matched: prev.matched + (isMatch ? 1 : 0),
               }));
             }
@@ -709,17 +713,24 @@ const SearchByKeywordsPage = () => {
               </svg>
             </div>
             <h3 style={{ color: '#fff', fontSize: '18px', fontWeight: 600, margin: '0 0 8px' }}>
-              No matches found in spoken captions
+              {searchStats.searchable === 0 && searchStats.unchecked > 0
+                ? "YouTube didn't answer, so nothing was checked"
+                : 'No matches found in spoken captions'}
             </h3>
             <p style={{ color: 'rgba(255, 255, 255, 0.65)', fontSize: '14px', lineHeight: 1.6, margin: '0 0 12px' }}>
               Scanned top {searchStats.scanned || 10} YouTube results
               {searchStats.searchable > 0 && ` (${searchStats.searchable} with English captions, ${searchStats.skipped} skipped without English captions)`}.
-              <br />
-              The exact words for <strong style={{ color: '#93c5fd' }}>"{lastSearchedTerm}"</strong> were not spoken in those videos.
+              {searchStats.unchecked > 0 && ` ${searchStats.unchecked} couldn't be checked because YouTube didn't answer; try again in a minute.`}
+              {searchStats.searchable > 0 && (
+                <>
+                  <br />
+                  The exact words for <strong style={{ color: '#93c5fd' }}>"{lastSearchedTerm}"</strong> were not spoken in the videos we could check.
+                </>
+              )}
             </p>
-            <p style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: '13px', margin: 0 }}>
+            {searchStats.searchable > 0 && <p style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: '13px', margin: 0 }}>
               Tip: Try searching for individual concepts (e.g. <em>linear regression</em> or <em>logistic regression</em>) or check if the videos have captions enabled.
-            </p>
+            </p>}
           </motion.div>
         )}
 

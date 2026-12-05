@@ -640,6 +640,7 @@ class TestTokenizerConcurrencySafety:
         monkeypatch.setattr(svc, "_model", model)
         monkeypatch.setattr(svc, "_tokenizer", tokenizer)
         monkeypatch.setattr(svc, "check_grounding", lambda *a, **kw: GroundingResult(is_grounded=True))
+        monkeypatch.setattr(svc, "replace_contradicted_sentences", lambda text, source, **kw: (text, []))
 
         service = svc.SummarizationService()
         config = get_summarization_config(get_profile(30))

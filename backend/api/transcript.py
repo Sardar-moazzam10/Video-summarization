@@ -36,12 +36,19 @@ async def get_transcript(
     Uses 3-tier fallback: YouTube API → yt-dlp → Whisper.
     When fast_search=True, uses fast English-only caption path without fallback or audio processing.
     """
+    from ..services.transcript_service import CaptionsUnreachable
     service = await get_transcript_service()
-    result = await service.get_transcript(
-        videoId,
-        allow_whisper=allow_whisper,
-        fast_search=fast_search,
-    )
+    try:
+        result = await service.get_transcript(
+            videoId,
+            allow_whisper=allow_whisper,
+            fast_search=fast_search,
+        )
+    except CaptionsUnreachable:
+        raise HTTPException(
+            status_code=503,
+            detail="YouTube didn't answer for this video right now. Try again in a minute.",
+        )
 
     if not result:
         raise HTTPException(
