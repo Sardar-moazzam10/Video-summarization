@@ -722,6 +722,10 @@ class TranscriptService:
             print(f"[Transcript] WARNING: transcript for {video_id} looks malformed "
                   f"(source={source}); caching it anyway but downstream quality will suffer")
 
+        await self._save_transcript(video_id, transcript, source)
+        return {"transcript": transcript, "source": source, "cached": False}
+
+    async def _save_transcript(self, video_id: str, transcript: list, source: str) -> None:
         cache_payload = {
             "video_id": video_id,
             "transcript": transcript,
@@ -740,8 +744,6 @@ class TranscriptService:
             {"$set": cache_payload},
             upsert=True,
         )
-
-        return {"transcript": transcript, "source": source, "cached": False}
 
     # -------------------------------------------------
     # FAST SEARCH: English-only fast caption fetcher
@@ -1367,6 +1369,13 @@ class TranscriptService:
                 "supported_languages": supported_languages,
             }
 
+        async def save_for_job(transcript: list, source: str) -> None:
+            # The job reads the cache first; without this it downloads the transcript again.
+            try:
+                await self._save_transcript(video_id, transcript, source)
+            except Exception as exc:
+                print(f"[Preflight] Could not cache transcript for {video_id}: {type(exc).__name__}: {exc}")
+
         # 1. Cache check
         try:
             cached = await self.transcripts.find_one({"video_id": video_id})
@@ -1388,6 +1397,7 @@ class TranscriptService:
                 timeout=min(per_source_timeout, 10.0),
             )
             if transcript and self._transcript_is_sane(transcript):
+                await save_for_job(transcript, "youtube_api")
                 return ready_result(transcript, "caption_ready", "youtube_api")
         except Exception as exc:
             print(f"[Preflight] YouTube API check failed for {video_id}: {type(exc).__name__}: {exc}")
@@ -1397,6 +1407,7 @@ class TranscriptService:
             ytdlp_timeout = max(5.0, per_source_timeout - (time.perf_counter() - t0))
             transcript = await asyncio.to_thread(self._fetch_ytdlp, video_id, timeout=min(ytdlp_timeout, 12.0))
             if transcript and self._transcript_is_sane(transcript):
+                await save_for_job(transcript, "yt_dlp")
                 return ready_result(transcript, "caption_ready", "yt_dlp")
         except Exception as exc:
             print(f"[Preflight] yt-dlp check failed for {video_id}: {type(exc).__name__}: {exc}")
