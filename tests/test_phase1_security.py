@@ -175,6 +175,8 @@ PUBLIC_ROUTES = {
     ("HEAD", "/health"),
     ("GET", "/api/v1/transcript/health"),
     ("GET", "/api/v1/merge/limits"),
+    # API name and version; declared only when no frontend build is served.
+    ("GET", "/"),
 }
 # Opened by a signed ?token= media link instead of a login (the <video>/<audio>
 # tag cannot send a header); token scoping is covered by
