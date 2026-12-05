@@ -298,6 +298,7 @@ class MergeJobResponse(BaseModel):
     active_source: Optional[str] = None
     elapsed_seconds: Optional[float] = None
     transcript_preflight: Optional[Dict[str, dict]] = None
+    origin: Optional[Origin] = None
     has_video_ready: Optional[bool] = None
     output_status: Optional[str] = None
     video_component: Optional[OutputComponentState] = None

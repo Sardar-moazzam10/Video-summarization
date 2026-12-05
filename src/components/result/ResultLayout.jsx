@@ -23,7 +23,7 @@ export default function ResultLayout({
   summaryPending, isFinal, videoUrl, videoRef, onVideoError, onVideoLoaded, onMediaDownload, audioUrl, warning, previewOnly,
   downloadAllowed, copySummaryAllowed, txtExportAllowed, pdfExportAllowed,
   videoIds, displayLanguage, pendingSlot,
-  onBack, onSeek, onDownloadExport, onAutoCompile, isCompiling, compileError,
+  onBack, backLabel = 'Back to Search', onSeek, onDownloadExport, onAutoCompile, isCompiling, compileError,
 }) {
   // Deep link to a tab, e.g. /merged-player/<id>?tab=chat.
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'summary');
@@ -169,7 +169,7 @@ export default function ResultLayout({
     <div className="rv">
       <button type="button" className="rv-back" onClick={onBack}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
-        Back to Search
+        {backLabel}
       </button>
 
       <header className="rv-head">

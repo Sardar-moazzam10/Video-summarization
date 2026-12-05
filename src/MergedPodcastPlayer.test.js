@@ -20,9 +20,10 @@ jest.mock('./components/rights/RightsPanel.jsx', () => () => <div data-testid="r
 
 const JOB_ID = 'job-abc123';
 
+const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ mergeId: JOB_ID }),
-  useNavigate: () => jest.fn(),
+  useNavigate: () => mockNavigate,
   useLocation: () => ({ state: {} }),
 }));
 
@@ -623,5 +624,18 @@ describe('MergedPodcastPlayer — expired media links', () => {
     await waitFor(() => expect(tab.location.href).toContain(fresh));
     expect(tab.opener).toBeNull();
     open.mockRestore();
+  });
+});
+
+describe('MergedPodcastPlayer — going back', () => {
+  // Discover opens this page without saying where it came from; the job's
+  // origin decides, instead of a guess that sent every Discover job to title search.
+  test('a failed Discover job goes back to Discover', async () => {
+    mockEndpoints({ status: { status: 'error', progress_percent: 10, stage_message: 'x', error: 'It failed.', origin: 'discover' } });
+    render(<MergedPodcastPlayer />);
+    expect(await screen.findByText('It failed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Back to Discover/ })).toBeInTheDocument();
+    act(() => { screen.getByRole('button', { name: 'Try Again' }).click(); });
+    expect(mockNavigate).toHaveBeenCalledWith('/suggested-podcasts');
   });
 });

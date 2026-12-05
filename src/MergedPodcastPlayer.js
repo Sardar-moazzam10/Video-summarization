@@ -9,6 +9,12 @@ import GenerationProgress from './components/progress/GenerationProgress.jsx';
 import { clearActiveJob, getActiveJob, setActiveJob } from './utils/activeJob.js';
 import { saveMergeToHistory } from './utils/mergeHistory.js';
 import { mediaLinkExpired } from './utils/mediaLink.js';
+import { ORIGINS } from './panel_pages/libraryModel.js';
+
+// The page each kind of job is started from (the job's stored origin).
+const ORIGIN_PAGES = {
+  search: '/search-by-title', keyword: '/search-by-keywords', discover: '/suggested-podcasts', reels: '/reels',
+};
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };
 const displayLanguage = (code) => LANGUAGE_NAMES[code] || code || "unsupported";
@@ -49,6 +55,7 @@ const MergedPodcastPlayer = () => {
   const [metadata, setMetadata] = useState(null);
   const [richOutput, setRichOutput] = useState(null);
   const [videoUrl, setVideoUrl] = useState('');
+  const [origin, setOrigin] = useState(null);
   const [chatQuestion, setChatQuestion] = useState('');
   const [chatAnswer, setChatAnswer] = useState(null);
   const [chatLoading, setChatLoading] = useState(false);
@@ -168,6 +175,7 @@ const MergedPodcastPlayer = () => {
       if (pollGenerationRef.current !== generation) return;
       const currentStatus = statusData.status;
       setVideoComponent(statusData.video_component || null);
+      if (statusData.origin) setOrigin(statusData.origin);
       setTextComponent(statusData.text_component || null);
       if (statusData.query) {
         setJobQuery((prev) => prev || statusData.query);
@@ -310,12 +318,16 @@ const MergedPodcastPlayer = () => {
   const handleBack = () => {
     if (location.state?.from) {
       navigate(location.state.from);
+    } else if (ORIGIN_PAGES[origin]) {
+      navigate(ORIGIN_PAGES[origin]);
     } else if (jobQuery) {
       navigate('/search-by-keywords');
     } else {
       navigate('/search-by-title');
     }
   };
+
+  const backLabel = `Back to ${ORIGINS[origin] || 'Search'}`;
 
   const getCurrentStepStatus = (stepName) => getStepStatus(stepName, status, visitedStages);
 
@@ -467,7 +479,7 @@ const MergedPodcastPlayer = () => {
         >
           <button style={styles.backLink} onClick={handleBack}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
-            Back to Search
+            {backLabel}
           </button>
           <h1 style={styles.title}>VidFusion</h1>
           {jobQuery && (
@@ -561,6 +573,7 @@ const MergedPodcastPlayer = () => {
               </motion.div>
             }
             onBack={handleBack}
+            backLabel={backLabel}
             onSeek={handleSeekToTimestamp}
             onDownloadExport={downloadProtectedExport}
             onAutoCompile={handleAutoCompile}
