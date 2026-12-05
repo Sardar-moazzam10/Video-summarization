@@ -699,7 +699,7 @@ async def create_merge_job(
         # 1800 = the 30-minute "Comprehensive Summary" ceiling.
         reel_seconds = min(request.target_duration_minutes * 60, 1800)
 
-    canonical_video_ids = [extract_video_id(v) for v in request.video_ids]
+    canonical_video_ids = clean_ids
     source_durations_map = {extract_video_id(vid): round(float(d), 1) for vid, d in known.items()}
 
     intent = _resolve_intent_contract(request, source_count=len(canonical_video_ids))
@@ -805,7 +805,7 @@ async def create_merge_job(
         background_tasks.add_task(_run_in_process, job.job_id)
 
     # Estimate time (rough: 30s per video + 60s for fusion)
-    estimated_seconds = len(request.video_ids) * 30 + 60
+    estimated_seconds = len(canonical_video_ids) * 30 + 60
 
     output_state = _output_state_payload(job)
     return MergeJobResponse(
