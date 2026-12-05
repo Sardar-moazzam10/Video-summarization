@@ -975,6 +975,9 @@ async def retry_output_component(
     component = _component_state(job_data.get(f"{output_type}_component"))
     if component.status in {ComponentStatus.QUEUED, ComponentStatus.RUNNING}:
         raise HTTPException(409, f"{output_type.title()} output is already in progress.")
+    # Only a part that failed is redone; a finished one is never rendered again.
+    if component.status not in {ComponentStatus.FAILED, ComponentStatus.CANCELLED}:
+        raise HTTPException(409, f"{output_type.title()} output has not failed, so there is nothing to retry.")
 
     from ..services.output_task_queue import requeue_output_task
     database = await get_database()

@@ -203,7 +203,8 @@ async def requeue_output_task(
     output_type: str,
     worker_version: str = "v1",
 ) -> Optional[dict]:
-    """Explicit user retry. Never mutates a currently leased/running task."""
+    """Explicit user retry of a failed or cancelled task. Never mutates a
+    leased/running task, and never reopens one that completed."""
     now = datetime.utcnow()
     identity = {
         "job_id": job_id,
@@ -212,7 +213,7 @@ async def requeue_output_task(
         "worker_version": worker_version,
     }
     result = await database[TASK_COLLECTION].update_one(
-        {**identity, "status": {"$in": ["failed", "cancelled", "completed"]}},
+        {**identity, "status": {"$in": ["failed", "cancelled"]}},
         {"$set": {
             "status": "queued",
             "attempts": 0,
