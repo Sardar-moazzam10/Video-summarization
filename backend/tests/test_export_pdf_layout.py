@@ -26,3 +26,9 @@ def test_every_chapter_title_starts_at_the_left_margin(monkeypatch):
     assert set(starts) == {"1. Access Networks", "2. Ip Address", "3. Application Layer"}
     for title, (x, margin) in starts.items():
         assert x == margin, title
+
+
+def test_typographic_punctuation_prints_as_plain_text_not_question_marks():
+    from backend.services.export_service import _safe_text
+    assert _safe_text("Chapter text … “quoted” — it’s 5–10 min, café") == \
+        'Chapter text ... "quoted" - it\'s 5-10 min, café'

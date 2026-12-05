@@ -81,8 +81,24 @@ def format_as_text(summary: str, rich_output: Optional[dict] = None, content_typ
     return "\n".join(lines)
 
 
+# Typographic punctuation outside latin-1, as the plain characters a reader expects.
+_PLAIN_PUNCTUATION = str.maketrans({
+    "‘": "'", "’": "'", "‚": "'", "‛": "'",
+    "“": '"', "”": '"', "„": '"', "‟": '"',
+    "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-",
+    "•": "-", "−": "-",
+})
+
+
 def _safe_text(text: str) -> str:
-    """Strip non-latin-1 characters so fpdf2's built-in Helvetica never chokes."""
+    """Text fpdf2's built-in Helvetica (latin-1 only) can print.
+
+    Compatibility forms (an ellipsis character -> "...") and typographic
+    punctuation become their plain equivalents; anything still outside
+    latin-1 becomes "?".
+    """
+    import unicodedata
+    text = unicodedata.normalize("NFKC", text).translate(_PLAIN_PUNCTUATION)
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
