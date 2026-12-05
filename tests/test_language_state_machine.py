@@ -16,6 +16,9 @@ import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from types import SimpleNamespace as _NS
+_MATCHED = _NS(matched_count=1, modified_count=1)  # what Motor returns for a matched write
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -54,8 +57,10 @@ def _make_jobs_collection(writes_list):
 
     async def fake_update(query, update, **kw):
         writes_list.append(update.get("$set", {}))
+        return _MATCHED
 
     coll.update_one = fake_update
+    coll.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
     return coll
 
 
@@ -187,8 +192,10 @@ class TestNoPrematurePartialSuccess:
             s = update.get("$set", {}).get("status")
             if s:
                 status_sequence.append(s)
+            return _MATCHED
 
         coll.update_one = fake_update
+        coll.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
         job = _make_job(generate_video=False)
 
         async def fake_get_coll():
@@ -243,6 +250,7 @@ class TestEvaluateJobQualitySummaryUnavailable:
         coll = MagicMock()
         coll.find_one = AsyncMock(return_value=fake_job_doc)
         coll.update_one = AsyncMock()
+        coll.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
 
         async def fake_get_coll():
             return coll
@@ -272,6 +280,7 @@ class TestEvaluateJobQualitySummaryUnavailable:
         coll = MagicMock()
         coll.find_one = AsyncMock(return_value=fake_job_doc)
         coll.update_one = AsyncMock()
+        coll.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
 
         async def fake_get_coll():
             return coll
@@ -308,8 +317,10 @@ class TestEnglishPipelineUnchanged:
             s = update.get("$set", {}).get("status")
             if s:
                 final_statuses.append(s)
+            return _MATCHED
 
         coll.update_one = fake_update
+        coll.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
 
         fake_fusion_result = MagicMock()
         fake_fusion_result.narrative = "Good English content."
@@ -362,8 +373,10 @@ class TestEnglishPipelineUnchanged:
 
         async def fake_update(query, update, **kw):
             all_writes.append(update.get("$set", {}))
+            return _MATCHED
 
         coll.update_one = fake_update
+        coll.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
 
         fake_fusion_result = MagicMock()
         fake_fusion_result.narrative = "Good English content."

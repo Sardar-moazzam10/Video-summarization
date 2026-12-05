@@ -179,3 +179,49 @@ def heartbeat_is_stale(value, *, now=None, stale_after_seconds=120):
         except ValueError:
             return True
     return now - value > timedelta(seconds=stale_after_seconds)
+
+
+class JobLeaseLost(RuntimeError):
+    """A newer run took over this job; the old run must stop without writing."""
+
+
+class LeasedJobs:
+    """The jobs collection as seen by one run of one job.
+
+    Writes about that job only land while the run still holds the job
+    (`run_id`), so a re-delivered or retried copy never interleaves its stages
+    with an older one. Everything else passes through unchanged.
+    """
+
+    def __init__(self, collection, job_id, run_id):
+        self._collection = collection
+        self.job_id = job_id
+        self.run_id = run_id
+
+    def __getattr__(self, name):
+        return getattr(self._collection, name)
+
+    async def update_one(self, filter, update, *args, **kwargs):
+        if filter.get("job_id") != self.job_id:
+            return await self._collection.update_one(filter, update, *args, **kwargs)
+        result = await self._collection.update_one({**filter, "run_id": self.run_id}, update, *args, **kwargs)
+        if result.matched_count == 0:
+            raise JobLeaseLost(f"job {self.job_id} is no longer owned by run {self.run_id}")
+        return result
+
+
+async def claim_job_run(jobs_collection, job_id):
+    """Take ownership of a job that has not ended, or None if it already has.
+
+    At-least-once delivery (ARQ retries, a stalled job re-queued) can hand the
+    same job to several runs; the latest claim owns it.
+    """
+    import uuid
+
+    run_id = uuid.uuid4().hex
+    claimed = await jobs_collection.find_one_and_update(
+        {"job_id": job_id, "status": {"$in": NON_TERMINAL}},
+        {"$set": {"run_id": run_id}},
+        projection={"_id": 1},
+    )
+    return LeasedJobs(jobs_collection, job_id, run_id) if claimed else None

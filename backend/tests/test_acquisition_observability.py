@@ -408,7 +408,8 @@ async def test_integration_pipeline_creates_shadow_events(fake_db):
     from backend.models.job import JobStatus
     
     # Mock all the external stuff to let the pipeline run successfully
-    async def fake_update(*args, **kwargs): pass
+    async def fake_update(*args, **kwargs):
+        return MagicMock(matched_count=1)  # what Motor returns for a matched write
     jobs_collection = AsyncMock()
     jobs_collection.update_one = fake_update
     

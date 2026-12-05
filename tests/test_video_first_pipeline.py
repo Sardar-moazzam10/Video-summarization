@@ -18,6 +18,9 @@ from unittest.mock import patch, AsyncMock, MagicMock
 from backend.api.merge import process_merge_job, _active_jobs
 from backend.models.job import MergeJob, JobStatus
 
+from types import SimpleNamespace as _NS
+_MATCHED = _NS(matched_count=1, modified_count=1)  # what Motor returns for a matched write
+
 
 EN_TEXT = (
     "This is a completely normal English sentence that will correctly be "
@@ -67,6 +70,7 @@ async def _run(job, *, summarize_side_effect=None, reel_side_effect=None, call_o
             call_order.append("rights_snapshot")
         if call_order is not None and s.get("status") == "video_ready":
             call_order.append("video_ready")
+        return _MATCHED
 
     jobs_collection = AsyncMock()
     jobs_collection.update_one = fake_update_one

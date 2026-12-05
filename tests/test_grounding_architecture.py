@@ -20,6 +20,9 @@ from unittest.mock import patch, MagicMock, AsyncMock
 from backend.api.merge import process_merge_job, run_semantic_selection
 from backend.models.job import MergeJob
 
+from types import SimpleNamespace as _NS
+_MATCHED = _NS(matched_count=1, modified_count=1)  # what Motor returns for a matched write
+
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -76,10 +79,11 @@ def _make_db_mock(job_id="test_grounding", video_ids=None):
         }
 
     async def mock_update_one(*args, **kwargs):
-        pass
+        return _MATCHED
 
     db_mock.find_one.side_effect = mock_find_one
     db_mock.update_one.side_effect = mock_update_one
+    db_mock.find_one_and_update = AsyncMock(return_value={'_id': 1})  # the run's claim
     return db_mock
 
 

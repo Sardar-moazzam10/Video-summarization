@@ -44,7 +44,9 @@ from ..services.duration_profiles import (
     DURATION_PROFILES, get_all_profiles, get_profile,
 )
 from ..services.media_probe import format_duration, get_durations
-from ..services.job_recovery import ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL, job_heartbeat
+from ..services.job_recovery import (
+    ARQ_EXECUTION_MODE, ARQ_ORPHAN_AFTER_SECONDS, NON_TERMINAL, JobLeaseLost, claim_job_run, job_heartbeat,
+)
 from ..services.user_messages import friendly_error, friendly_warning, stage_text
 from ..services.transcript_service import extract_video_id, _BARE_ID_PATTERN
 from ..services.fusion_engine import get_fusion_engine
@@ -2444,9 +2446,16 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
     4. Generate summary
     5. Generate audio (optional)
     """
-    jobs_collection = await get_jobs_collection()
+    all_jobs = await get_jobs_collection()
+    # Delivery is at-least-once (ARQ retries, re-queued stalls): only a job that
+    # has not ended is run, and every write below is fenced to this run.
+    jobs_collection = await claim_job_run(all_jobs, job_id)
+    if jobs_collection is None:
+        logger.warning("Job %s has already ended or does not exist; not running it again", job_id)
+        return
 
     acq_token = None
+    superseded = False
     was_cancelled = False
     delegated_outputs = False
     try:
@@ -3822,12 +3831,17 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
         # Trigger background precomputation of quality scorecard so frontend gets instant cached result
         if summary_text and not getattr(job, "summary_unavailable", False):
             try:
-                asyncio.create_task(precompute_job_quality_scorecard(job_id, jobs_collection))
+                asyncio.create_task(precompute_job_quality_scorecard(job_id, all_jobs))
             except Exception as qc_err:
                 print(f"[Quality] Scorecard task schedule warning: {qc_err}")
 
 
 
+
+    except JobLeaseLost as lost:
+        # A newer run owns the job now; its status is that run's to write.
+        superseded = True
+        logger.warning("Stopping superseded run of job %s: %s", job_id, lost)
 
     except Exception as e:
         error_msg = str(e)
@@ -3874,7 +3888,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
         raise
     finally:
         try:
-            if acq_token is not None:
+            if acq_token is not None and not superseded:
                 try:
                     loop = asyncio.get_running_loop()
                     if not loop.is_closed():

@@ -23,6 +23,9 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch, call
 from datetime import datetime
 
+from types import SimpleNamespace as _NS
+_MATCHED = _NS(matched_count=1, modified_count=1)  # what Motor returns for a matched write
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -169,6 +172,7 @@ class TestLanguageAbortPath:
 
         async def fake_update(query, update, **kw):
             db_writes.append(update.get("$set", {}))
+            return _MATCHED
 
         jobs_collection = AsyncMock()
         jobs_collection.update_one = fake_update
@@ -228,6 +232,7 @@ class TestLanguageAbortPath:
             s = update.get("$set", {}).get("status")
             if s:
                 written_statuses.append(s)
+            return _MATCHED
 
         jobs_collection = AsyncMock()
         jobs_collection.update_one = fake_update
@@ -269,6 +274,7 @@ class TestLanguageAbortPath:
 
         async def fake_update(query, update, **kw):
             final_write.update(update.get("$set", {}))
+            return _MATCHED
 
         jobs_collection = AsyncMock()
         jobs_collection.update_one = fake_update
@@ -305,7 +311,7 @@ class TestLanguageAbortPath:
         fusion_calls = []
 
         async def fake_update(query, update, **kw):
-            pass
+            return _MATCHED
 
         jobs_collection = AsyncMock()
         jobs_collection.update_one = fake_update
