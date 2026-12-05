@@ -2792,26 +2792,6 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
             )
             return
 
-        # Index transcripts in FAISS for semantic search (best-effort).
-        # Skip videos whose transcript is non-English and untranslated: their
-        # text is not in the embedding model's language so the index entries
-        # would corrupt semantic search results for subsequent English jobs.
-        try:
-            from ..services.vector_store import get_vector_store
-            store = get_vector_store()
-            for vid, text in transcripts.items():
-                if vid in untranslated_langs:
-                    print(f"[WARN] Skipping FAISS indexing for {vid} — untranslated '{untranslated_langs[vid]}' text")
-                    continue
-                segs = raw_segments.get(vid, [])
-                if not store.is_video_indexed(vid):
-                    if segs:
-                        store.add_transcript_with_timestamps(vid, vid, segs)
-                    else:
-                        store.add_transcript(vid, vid, text)
-        except Exception as e:
-            print(f"[WARN] FAISS indexing skipped: {e}")
-
         # ── LANGUAGE CAPABILITY GATE ─────────────────────────────────────────
         # When the transcript cannot be translated every downstream text stage
         # (fusion, BART, enrichment, quality scorecard) is English-only and

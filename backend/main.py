@@ -31,7 +31,7 @@ from .core.client_ip import resolve_client_ip
 from .core.security import verify_token
 from .core.database import close_database
 from .core.redis_queue import init_redis_pool, close_redis_pool
-from .api import auth, transcript, merge, search, chat, youtube, rights, reel
+from .api import auth, transcript, merge, chat, youtube, rights, reel
 
 settings = get_settings()
 
@@ -57,25 +57,6 @@ async def lifespan(app: FastAPI):
         print("[OK] Sentence-BERT embedding model pre-loaded")
     except Exception as e:
         print(f"[WARN] Could not pre-load embedding model: {e}")
-
-    # FAISS dimension guard: clear index if it contains an unrecognised embedding dimension.
-    # VectorStore._load_or_create() also checks this at runtime, but this guard runs first.
-    try:
-        import pickle as _pickle, shutil as _shutil
-        from pathlib import Path as _Path
-        _faiss_dir = _Path("faiss_index")
-        if _faiss_dir.exists():
-            _meta_path = _faiss_dir / "metadata.pkl"
-            if _meta_path.exists():
-                _meta = _pickle.load(open(_meta_path, "rb"))
-                # embedding_dim is stored in metadata; 384 is correct for MiniLM
-                _stored_dim = _meta.get("embedding_dim", 384)
-                # Accept 384 (MiniLM), 768 (BGE), and 0 (legacy, no dim saved)
-                if _stored_dim not in (384, 768, 0):
-                    _shutil.rmtree(_faiss_dir)
-                    print(f"[WARN] FAISS index cleared: unexpected embedding_dim={_stored_dim}")
-    except Exception as e:
-        print(f"[WARN] FAISS dimension check failed: {e}")
 
     # Audio energy scorer uses ffmpeg + librosa — no model download, no pre-load needed.
     # Source rights compound index initialization (user_id, source_type, source_id)
@@ -317,7 +298,6 @@ async def rate_limit_middleware(request: Request, call_next):
 app.include_router(auth.router)
 app.include_router(transcript.router)
 app.include_router(merge.router)
-app.include_router(search.router)  # FAISS semantic search
 app.include_router(chat.router)  # Chat with video (FAISS + Ollama)
 app.include_router(youtube.router)  # Video-title/topic search (signed-in users)
 app.include_router(rights.router)  # Rights-aware provenance and gating
