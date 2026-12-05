@@ -712,6 +712,10 @@ class TranscriptService:
                 )
 
         if not transcript:
+            # Empty-handed while YouTube refuses caption requests says nothing
+            # about whether the video has a transcript.
+            if self._youtube_block_active():
+                raise CaptionsUnreachable(video_id)
             return None
 
         if not self._transcript_is_sane(transcript):

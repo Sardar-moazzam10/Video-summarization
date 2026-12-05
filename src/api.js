@@ -19,8 +19,10 @@ export const fetchTranscript = async (videoId) => {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const fallback = 'The transcript could not be loaded. Please try again.';
-    // A 4xx detail is written for users; a 5xx body is server internals.
-    throw new Error(response.status >= 500 ? fallback : extractErrorMessage(data, fallback));
+    // A 4xx detail is written for users, and so is the route's 503 for
+    // "YouTube didn't answer"; any other 5xx body is server internals.
+    const userFacing = response.status < 500 || response.status === 503;
+    throw new Error(userFacing ? extractErrorMessage(data, fallback) : fallback);
   }
   // Backend returns { transcript: [...], source, cached }
   return Array.isArray(data) ? data : data?.transcript || [];

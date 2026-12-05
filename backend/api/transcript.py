@@ -153,8 +153,15 @@ async def compile_highlights(request: CompileRequest, _user: dict = Depends(get_
 
     video_id = extract_video_id(request.video_id)
 
+    from ..services.transcript_service import CaptionsUnreachable
     service = await get_transcript_service()
-    result = await service.get_transcript(video_id)
+    try:
+        result = await service.get_transcript(video_id)
+    except CaptionsUnreachable:
+        raise HTTPException(
+            status_code=503,
+            detail="YouTube didn't answer for this video right now. Try again in a minute.",
+        )
 
     if not result or not result.get("transcript"):
         raise HTTPException(

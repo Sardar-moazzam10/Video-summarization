@@ -31,3 +31,10 @@ test('the transcript lines are returned', async () => {
   authenticatedFetch.mockImplementation(() => respond(200, { transcript: [{ text: 'hi', start: 0 }] }));
   await expect(fetchTranscript('abc')).resolves.toEqual([{ text: 'hi', start: 0 }]);
 });
+
+// The route answers 503 when YouTube won't serve captions right now; that
+// message is written for users, unlike a crash's 500.
+test('a "YouTube didn\'t answer" 503 is shown in the server\'s words', async () => {
+  authenticatedFetch.mockImplementation(() => respond(503, { detail: "YouTube didn't answer for this video right now. Try again in a minute." }));
+  await expect(fetchTranscript('abc')).rejects.toThrow("YouTube didn't answer for this video right now. Try again in a minute.");
+});
