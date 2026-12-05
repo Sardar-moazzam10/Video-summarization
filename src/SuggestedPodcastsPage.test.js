@@ -79,7 +79,7 @@ test('empty result and failed fetch each show a message', async () => {
   userEvent.click(screen.getByRole('button', { name: /Health/ }));
   expect(await screen.findByText(/No videos found for "Health"/)).toBeInTheDocument();
 
-  fetchVideos.mockRejectedValueOnce(new Error('x'));
+  fetchVideos.mockRejectedValueOnce(new Error());
   userEvent.click(screen.getByRole('button', { name: /Sports/ }));
   expect(await screen.findByText(/Failed to fetch videos/)).toBeInTheDocument();
 });
@@ -129,4 +129,13 @@ test('picking a new topic clears the previous selection', async () => {
   await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('1'));
   userEvent.click(screen.getByRole('button', { name: /Music/ }));
   await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('0'));
+});
+
+// "Please try again" was wrong when the reason was the daily search
+// allowance; the reason fetchVideos gives is shown instead.
+test('a failed fetch shows the reason it failed', async () => {
+  fetchVideos.mockRejectedValueOnce(new Error("You've used today's 30 new searches."));
+  renderPage();
+  userEvent.click(screen.getByRole('button', { name: /Business/ }));
+  expect(await screen.findByText("You've used today's 30 new searches.")).toBeInTheDocument();
 });

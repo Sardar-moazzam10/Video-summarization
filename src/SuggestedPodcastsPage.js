@@ -78,8 +78,9 @@ const SuggestedPodcastsPage = () => {
         setError(`No videos found for "${topic}". Try another topic.`);
       }
       setVideos(fetchedVideos);
-    } catch {
-      setError('Failed to fetch videos. Please try again.');
+    } catch (err) {
+      console.error('Discover search failed:', err);
+      setError(err?.message || 'Failed to fetch videos. Please try again.');
     } finally {
       setLoading(false);
     }
