@@ -1435,7 +1435,7 @@ class TranscriptService:
             "ready": False,
             "method": "whisper_required",
             "time_seconds": t_elapsed,
-            "error": "Fast captions unavailable (audio download + Whisper recovery required)",
+            "error": "No captions to read quickly. Summarize it on its own to transcribe it from its audio.",
             "error_code": "TRANSCRIPT_UNAVAILABLE",
             "detected_language": None,
             "supported_languages": ["en"],

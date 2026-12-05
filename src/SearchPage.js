@@ -36,6 +36,25 @@ export const buildMergeRequest = (videoIds, durationMinutes, query, allowPartial
   ...(allowPartial ? { allow_partial_sources: true } : {}),
 });
 
+// YouTube refusing our requests says nothing about the video, so it is stated
+// once in the heading instead of on every row.
+const BLOCKED = 'YOUTUBE_REQUEST_BLOCKED';
+
+export const preflightCopy = (pfData) => {
+  const notReady = Object.values(pfData?.sources || {}).filter((s) => !s.ready);
+  const allBlocked = notReady.length > 0 && notReady.every((s) => s.error_code === BLOCKED);
+  return {
+    title: allBlocked ? "We couldn't check these videos" : "Some videos can't be summarized",
+    note: allBlocked
+      ? 'YouTube is limiting requests right now. Nothing has been started. Try again in a few minutes.'
+      : pfData?.ready_count > 0
+        ? 'Nothing has been started. Continue with the videos that are ready, or pick others.'
+        : 'Nothing has been started. Pick other videos to summarize.',
+    rowStatus: (info) =>
+      info.ready ? 'Ready' : info.error_code === BLOCKED ? 'Not checked' : info.error || 'No captions found',
+  };
+};
+
 const RECENT_TYPES = ['merge'];
 const NO_TYPES = [];
 
@@ -265,6 +284,8 @@ const SearchPage = () => {
     await executeMergeJob(preflightData.ready_video_ids, pendingDuration, true);
   };
 
+  const pfCopy = preflightCopy(preflightData);
+
   const handleRemoveVideo = (videoId) =>
     setSelectedForMerge((prev) => prev.filter((id) => id !== videoId));
 
@@ -441,7 +462,7 @@ const SearchPage = () => {
               ref={preflightRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Transcript preflight check"
+              aria-labelledby="preflight-title"
               tabIndex={-1}
               data-testid="preflight-failure-modal"
               className="w-full max-w-lg bg-dark-900 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-5"
@@ -450,38 +471,16 @@ const SearchPage = () => {
               exit={{ scale: 0.95, opacity: 0 }}
             >
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-xl font-bold">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-xl font-bold" aria-hidden="true">
                   ⚠️
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-white">Transcript Preflight Check</h3>
-                  <p className="text-xs text-dark-400">Unavailable sources detected before merge</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 text-center py-2 bg-dark-800/60 rounded-xl border border-dark-700/60">
-                <div className="p-2">
-                  <div className="text-xs text-dark-400 font-medium">Requested</div>
-                  <div className="text-xl font-bold text-white" data-testid="preflight-requested-count">
-                    {preflightData.total_count}
-                  </div>
-                </div>
-                <div className="p-2">
-                  <div className="text-xs text-green-400 font-medium">Ready</div>
-                  <div className="text-xl font-bold text-green-400" data-testid="preflight-ready-count">
-                    {preflightData.ready_count}
-                  </div>
-                </div>
-                <div className="p-2">
-                  <div className="text-xs text-rose-400 font-medium">Unavailable</div>
-                  <div className="text-xl font-bold text-rose-400" data-testid="preflight-unavailable-count">
-                    {preflightData.unavailable_video_ids?.length || 0}
-                  </div>
+                  <h3 id="preflight-title" className="text-lg font-bold text-white">{pfCopy.title}</h3>
+                  <p className="text-xs text-dark-400">{pfCopy.note}</p>
                 </div>
               </div>
 
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-dark-400">Source Breakdown</p>
                 {Object.entries(preflightData.sources || {}).map(([vid, info]) => {
                   const matchingVideo = pool.find(v => (v.id?.videoId || v.id) === vid);
                   const title = matchingVideo?.snippet?.title || vid;
@@ -498,15 +497,11 @@ const SearchPage = () => {
                         {info.ready ? '✓ ' : '✗ '} {title}
                       </div>
                       <div className="text-[11px] opacity-80 flex-shrink-0">
-                        {info.ready ? 'Ready' : (info.error || 'No fast transcript')}
+                        {pfCopy.rowStatus(info)}
                       </div>
                     </div>
                   );
                 })}
-              </div>
-
-              <div className="text-xs text-dark-400 bg-dark-800/40 p-3 rounded-xl border border-dark-700/40 leading-relaxed">
-                <strong className="text-white">Strict Source Policy:</strong> By default, multi-video merge jobs do not silently proceed with missing sources. No background merge job has been created.
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -525,7 +520,7 @@ const SearchPage = () => {
                     onClick={handleConfirmPartialMerge}
                     className="px-4 py-2 rounded-xl text-xs font-semibold bg-accent-600 hover:bg-accent-500 text-white shadow-lg transition cursor-pointer"
                   >
-                    Proceed with {preflightData.ready_count} Available Source{preflightData.ready_count > 1 ? 's' : ''}
+                    Continue with {preflightData.ready_count} video{preflightData.ready_count > 1 ? 's' : ''}
                   </button>
                 )}
               </div>
