@@ -8,6 +8,7 @@ import ResultLayout from './components/result/ResultLayout.jsx';
 import GenerationProgress from './components/progress/GenerationProgress.jsx';
 import { clearActiveJob, getActiveJob, setActiveJob } from './utils/activeJob.js';
 import { saveMergeToHistory } from './utils/mergeHistory.js';
+import { mediaLinkExpired } from './utils/mediaLink.js';
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };
 const displayLanguage = (code) => LANGUAGE_NAMES[code] || code || "unsupported";
@@ -74,6 +75,67 @@ const MergedPodcastPlayer = () => {
   const historySavedRef = useRef(false);
   const pollFailuresRef = useRef(0);
   const videoRef = useRef(null);
+  const resumeRef = useRef(null);
+
+  // Media links carry a short-lived token. When one lapses, fetch fresh links
+  // (the result endpoint issues new tokens) instead of leaving a dead player.
+  const renewMediaLinks = async () => {
+    const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge/${mergeId}/result`);
+    if (!res.ok) throw new Error(`Result request failed (${res.status})`);
+    const result = await res.json();
+    setResultData(result);
+    if (result.video_url) setVideoUrl(`${API_BASE_URL}${result.video_url}`);
+    if (result.audio_url) setAudioUrl(`${API_BASE_URL}${result.audio_url}`);
+    return result;
+  };
+
+  const handleVideoError = () => {
+    const video = videoRef.current;
+    // Only an expired link is renewed; a fresh link that fails is a real error.
+    if (!video || !mediaLinkExpired(videoUrl)) return;
+    resumeRef.current = { time: video.currentTime, playing: !video.paused };
+    renewMediaLinks().catch((err) => {
+      resumeRef.current = null;
+      console.error('Could not renew the video link', err);
+      setWarning('The video link expired and could not be renewed. Reload the page to keep watching.');
+    });
+  };
+
+  const handleVideoLoaded = () => {
+    const video = videoRef.current;
+    const resume = resumeRef.current;
+    if (!video || !resume) return;
+    resumeRef.current = null;
+    video.currentTime = resume.time;
+    if (resume.playing) {
+      video.play().catch((err) => console.warn('Could not resume playback', err));
+    }
+  };
+
+  const openMediaDownload = async (field) => {
+    const link = resultData?.[field];
+    if (!link) return;
+    if (!mediaLinkExpired(link)) {
+      window.open(`${API_BASE_URL}${link}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    // Opened before the await so the browser still treats it as the user's click.
+    const tab = window.open('', '_blank');
+    try {
+      const fresh = await renewMediaLinks();
+      if (!tab) return;
+      if (!fresh[field]) {
+        tab.close();
+        return;
+      }
+      tab.opener = null;
+      tab.location.href = `${API_BASE_URL}${fresh[field]}`;
+    } catch (err) {
+      if (tab) tab.close();
+      console.error('Could not renew the download link', err);
+      setWarning('The download link expired and could not be renewed. Reload the page and try again.');
+    }
+  };
 
   const handleSeekToTimestamp = (seconds) => {
     if (videoRef.current) {
@@ -443,6 +505,9 @@ const MergedPodcastPlayer = () => {
             isFinal={isFinal}
             videoUrl={videoUrl}
             videoRef={videoRef}
+            onVideoError={handleVideoError}
+            onVideoLoaded={handleVideoLoaded}
+            onMediaDownload={openMediaDownload}
             audioUrl={audioUrl}
             warning={warning}
             previewOnly={previewOnly}

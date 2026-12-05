@@ -553,3 +553,75 @@ describe('MergedPodcastPlayer — reload while the summary is running', () => {
     localStorage.clear();
   });
 });
+
+describe('MergedPodcastPlayer — expired media links', () => {
+  // Media URLs carry a 15-minute token; once it lapses the next range
+  // request is refused and the browser reports a network error.
+  const token = (expSecondsFromNow) => {
+    const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '');
+    return `${b64({ alg: 'HS256' })}.${b64({ exp: Math.floor(Date.now() / 1000) + expSecondsFromNow })}.sig`;
+  };
+  const completedStatus = { status: 'completed', progress_percent: 100, stage_message: 'Done' };
+  const resultWith = (tok) => ({
+    status: 'completed', summary_pending: false, summary_text: 'A completed summary.',
+    rich_output: { tldr: 'Short summary.', key_takeaways: [], chapters: [] },
+    video_ids: ['source'], highlight_segments: [{ video_id: 'source', start_time: 0, end_time: 30 }],
+    metadata: { topics_found: [], output_words: 20, video_count: 1 },
+    preview_allowed: true, download_allowed: true,
+    video_url: `/api/v1/merge/${JOB_ID}/video?access=preview&token=${tok}`,
+    video_download_url: `/api/v1/merge/${JOB_ID}/video?access=download&token=${tok}`,
+  });
+
+  function serveResults(results) {
+    let n = 0;
+    authenticatedFetch.mockImplementation((url) => {
+      const body = url === STATUS_URL ? completedStatus : results[Math.min(n++, results.length - 1)];
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    return () => authenticatedFetch.mock.calls.filter(([u]) => u === RESULT_URL).length;
+  }
+
+  test('renews the video link after it expires and resumes where the viewer was', async () => {
+    const expired = token(-60);
+    const fresh = token(900);
+    const resultCalls = serveResults([resultWith(expired), resultWith(fresh)]);
+    const play = jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    render(<MergedPodcastPlayer />);
+    await screen.findByText('Video Highlights');
+
+    const video = document.querySelector('video');
+    video.currentTime = 150;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    act(() => { video.dispatchEvent(new Event('error')); });
+
+    await waitFor(() => expect(document.querySelector('video').getAttribute('src')).toContain(fresh));
+    expect(resultCalls()).toBe(2);
+    const renewed = document.querySelector('video');
+    act(() => { renewed.dispatchEvent(new Event('loadedmetadata')); });
+    expect(renewed.currentTime).toBe(150);
+    expect(play).toHaveBeenCalled();
+    play.mockRestore();
+  });
+
+  test('does not refetch when the link is still valid (a real playback error)', async () => {
+    const resultCalls = serveResults([resultWith(token(900))]);
+    render(<MergedPodcastPlayer />);
+    await screen.findByText('Video Highlights');
+    act(() => { document.querySelector('video').dispatchEvent(new Event('error')); });
+    await act(async () => {});
+    expect(resultCalls()).toBe(1);
+  });
+
+  test('a download after the link expired opens a renewed link', async () => {
+    const fresh = token(900);
+    serveResults([resultWith(token(-60)), resultWith(fresh)]);
+    const tab = { location: { href: '' }, close: jest.fn(), opener: {} };
+    const open = jest.spyOn(window, 'open').mockReturnValue(tab);
+    render(<MergedPodcastPlayer />);
+    await screen.findByText('Video Highlights');
+    act(() => { screen.getByText('Download Video').click(); });
+    await waitFor(() => expect(tab.location.href).toContain(fresh));
+    expect(tab.opener).toBeNull();
+    open.mockRestore();
+  });
+});

@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { API_BASE_URL } from '../../config/api.js';
 import QualityPanel from '../../QualityPanel.js';
 import RightsPanel from '../rights/RightsPanel.jsx';
 import VideoChatPanel from '../chat/VideoChatPanel.jsx';
@@ -21,7 +20,7 @@ const scoreTone = (score) => (score === null || score === undefined ? ['var(--rv
  */
 export default function ResultLayout({
   mergeId, subtitleText, jobQuery, resultData, richOutput, summary, metadata,
-  summaryPending, isFinal, videoUrl, videoRef, audioUrl, warning, previewOnly,
+  summaryPending, isFinal, videoUrl, videoRef, onVideoError, onVideoLoaded, onMediaDownload, audioUrl, warning, previewOnly,
   downloadAllowed, copySummaryAllowed, txtExportAllowed, pdfExportAllowed,
   videoIds, displayLanguage, pendingSlot,
   onBack, onSeek, onDownloadExport, onAutoCompile, isCompiling, compileError,
@@ -201,10 +200,10 @@ export default function ResultLayout({
               {txtExportAllowed && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onDownloadExport('text'); }}>Download TXT <small>.txt</small></button>}
               {pdfExportAllowed && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onDownloadExport('pdf'); }}>Download PDF <small>.pdf</small></button>}
               {downloadAllowed && resultData?.video_download_url && (
-                <button type="button" role="menuitem" onClick={() => window.open(`${API_BASE_URL}${resultData.video_download_url}`, '_blank', 'noopener,noreferrer')}>Download Video <small>.mp4</small></button>
+                <button type="button" role="menuitem" onClick={() => onMediaDownload('video_download_url')}>Download Video <small>.mp4</small></button>
               )}
               {downloadAllowed && resultData?.audio_download_url && (
-                <button type="button" role="menuitem" onClick={() => window.open(`${API_BASE_URL}${resultData.audio_download_url}`, '_blank', 'noopener,noreferrer')}>Download Audio <small>.mp3</small></button>
+                <button type="button" role="menuitem" onClick={() => onMediaDownload('audio_download_url')}>Download Audio <small>.mp3</small></button>
               )}
               {!downloadAllowed && (
                 <button type="button" role="menuitem" className="locked" aria-disabled="true" title="Media download is not allowed by product policy for this source">Media files locked <small>🔒</small></button>
@@ -257,7 +256,7 @@ export default function ResultLayout({
                   </div>
                 </div>
               )}
-              <video ref={videoRef} key={videoUrl} src={videoUrl} controls playsInline preload="metadata" poster="">
+              <video ref={videoRef} key={videoUrl} src={videoUrl} onError={onVideoError} onLoadedMetadata={onVideoLoaded} controls playsInline preload="metadata" poster="">
                 <source src={videoUrl} type="video/mp4" />
                 Your browser does not support the video tag.
               </video>

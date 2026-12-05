@@ -17,7 +17,7 @@ export const MAX_TIMER_MS = 12 * 60 * 60 * 1000;
 
 let inFlight = null;
 
-function tokenExpiryMs(token) {
+export function tokenExpiryMs(token) {
   try {
     const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const { exp } = JSON.parse(atob(part));
