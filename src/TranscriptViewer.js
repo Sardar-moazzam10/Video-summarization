@@ -108,6 +108,10 @@ const TranscriptViewer = () => {
       const data = Array.isArray(response) ? response : response?.transcript || [];
 
       if (Array.isArray(data) && data.length > 0) {
+        // The server resolves a pasted link to the video's ID; files and the
+        // Library are keyed by that, not by whatever was typed.
+        const resolvedId = data[0]?.source_video_id || id.trim();
+        setVideoId(resolvedId);
         setTranscript(data);
 
         const loggedInUser = JSON.parse(localStorage.getItem('user'))?.username;
@@ -118,8 +122,8 @@ const TranscriptViewer = () => {
             body: JSON.stringify({
               username: loggedInUser,
               type: 'transcript-view',
-              videoId: id,
-              title: (results || []).find((v) => idOf(v) === id)?.snippet?.title || undefined,
+              videoId: resolvedId,
+              title: (results || []).find((v) => idOf(v) === resolvedId)?.snippet?.title || undefined,
               timestamp: new Date().toISOString(),
             }),
           });
@@ -137,15 +141,18 @@ const TranscriptViewer = () => {
 
   const handleFetchTranscript = () => doFetch(videoId);
 
+  // A caption can carry its own line break; keep one entry per line.
+  const lineText = (entry) => entry.text.replace(/\s+/g, ' ').trim();
+
   const copyTranscript = () => {
-    const transcriptText = transcript.map(entry => entry.text).join('\n');
+    const transcriptText = transcript.map(lineText).join('\n');
     navigator.clipboard.writeText(transcriptText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const downloadTranscript = () => {
-    const transcriptText = transcript.map(entry => entry.text).join('\n');
+    const transcriptText = transcript.map(lineText).join('\n');
     const blob = new Blob([transcriptText], { type: 'text/plain' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -157,7 +164,7 @@ const TranscriptViewer = () => {
 
   const downloadTranscriptWithTimestamps = () => {
     const transcriptText = transcript
-      .map(entry => `${new Date(entry.start * 1000).toISOString().substr(11, 8)} - ${entry.text}`)
+      .map(entry => `${new Date(entry.start * 1000).toISOString().substr(11, 8)} - ${lineText(entry)}`)
       .join('\n');
     const blob = new Blob([transcriptText], { type: 'text/plain' });
     const link = document.createElement('a');

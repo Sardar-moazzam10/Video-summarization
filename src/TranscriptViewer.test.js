@@ -168,3 +168,30 @@ test('Get transcript switches to the transcript view and fetches that video', as
   expect(await screen.findByText('Hello world')).toBeInTheDocument();
   expect(fetchTranscript).toHaveBeenCalledWith('v1');
 });
+
+// A pasted link must not leak into file names or the Library: the server
+// resolves it to the video's ID and returns that on every line.
+test('a pasted link is saved and downloaded under the video ID', async () => {
+  localStorage.setItem('user', JSON.stringify({ username: 'qa' }));
+  fetchTranscript.mockResolvedValue([
+    { start: 0, text: 'which means I had to write\na lot of papers.', source_video_id: 'arj7oStGLkU' },
+  ]);
+  global.URL.createObjectURL = jest.fn((b) => { blobsSeen.push(b); return 'blob:x'; });
+  const blobsSeen = [];
+  const names = [];
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { names.push(this.download); });
+  renderAt();
+  userEvent.type(screen.getByPlaceholderText(/YouTube Video ID or URL/), 'https://www.youtube.com/watch?v=arj7oStGLkU&t=30s{enter}');
+  await screen.findByText(/which means I had to write/);
+
+  const writes = () => authenticatedFetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(JSON.parse(writes()[0][1].body).videoId).toBe('arj7oStGLkU');
+
+  userEvent.click(screen.getByRole('button', { name: /With Timestamps/ }));
+  await waitFor(() => expect(names).toEqual(['transcript_with_timestamps_arj7oStGLkU.txt']));
+  const read = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsText(b); });
+  // A caption's own line break would leave a line with no timestamp.
+  expect(await read(blobsSeen[0])).toBe('00:00:00 - which means I had to write a lot of papers.');
+  click.mockRestore();
+});
