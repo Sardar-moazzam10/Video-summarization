@@ -89,8 +89,16 @@ export async function ensureSession() {
   }
 }
 
-/** Keep the access token fresh for every page, including ones that read it from storage themselves. */
-export function startSessionKeepAlive(onExpired) {
+const usernameOf = (json) => {
+  try { return JSON.parse(json)?.username || null; } catch { return null; }
+};
+
+/**
+ * Keep the access token fresh for every page, including ones that read it from storage themselves.
+ * Also follows other tabs: the account is shared by every tab, but each tab keeps its own
+ * working state, which must not outlive a sign-out or pass to another account.
+ */
+export function startSessionKeepAlive(onExpired, { onSignedOutElsewhere, onUserChanged } = {}) {
   let timer = null;
   let stopped = false;
 
@@ -124,7 +132,17 @@ export function startSessionKeepAlive(onExpired) {
   }
 
   const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
-  const onStorage = (e) => { if (e.key === 'access_token' || e.key === 'refresh_token') schedule(); };
+  const onStorage = (e) => {
+    if (e.key === 'refresh_token' && e.oldValue && !e.newValue) {
+      onSignedOutElsewhere?.();
+      return;
+    }
+    if (e.key === 'user' && e.newValue && usernameOf(e.oldValue) && usernameOf(e.oldValue) !== usernameOf(e.newValue)) {
+      onUserChanged?.();
+      return;
+    }
+    if (e.key === 'access_token' || e.key === 'refresh_token') schedule();
+  };
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('storage', onStorage);
   schedule();

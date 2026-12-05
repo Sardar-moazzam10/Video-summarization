@@ -160,3 +160,38 @@ test('a successful refresh announces the renewed session so the app shell can re
   window.removeEventListener('vf:session-renewed', seen);
   expect(seen).toHaveBeenCalledTimes(1);
 });
+
+// Reproduced in QA (ST11): signing out in tab A left tab B on a signed-in page,
+// and the next person to sign in on tab B saw the previous user's search query
+// and selected videos, kept in that tab's sessionStorage.
+describe('another tab changes the session', () => {
+  const { startSessionKeepAlive } = require('./sessionRefresh.js');
+  const otherTab = (key, oldValue, newValue) =>
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue }));
+
+  test('a sign-out in another tab ends the session here too', () => {
+    const onSignedOutElsewhere = jest.fn();
+    const stop = startSessionKeepAlive(jest.fn(), { onSignedOutElsewhere });
+    otherTab('refresh_token', 'r1', null);
+    expect(onSignedOutElsewhere).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  test('another account signing in elsewhere is reported, the same account is not', () => {
+    const onUserChanged = jest.fn();
+    const stop = startSessionKeepAlive(jest.fn(), { onUserChanged });
+    otherTab('user', '{"username":"sam"}', '{"username":"sam","firstName":"Sam"}');
+    expect(onUserChanged).not.toHaveBeenCalled();
+    otherTab('user', '{"username":"sam"}', '{"username":"alex"}');
+    expect(onUserChanged).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  test('a token rotation in another tab is not a sign-out', () => {
+    const onSignedOutElsewhere = jest.fn();
+    const stop = startSessionKeepAlive(jest.fn(), { onSignedOutElsewhere });
+    otherTab('refresh_token', 'r1', 'r2');
+    expect(onSignedOutElsewhere).not.toHaveBeenCalled();
+    stop();
+  });
+});

@@ -12,6 +12,15 @@ const SESSION_KEYS = [
 export function clearSession() {
   try {
     LOCAL_KEYS.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Storage can be unavailable (private mode); there is nothing to clear then.
+  }
+  clearTabWorkingState();
+}
+
+/** This tab's working state only; the signed-in account (shared by all tabs) stays. */
+export function clearTabWorkingState() {
+  try {
     SESSION_KEYS.forEach((key) => sessionStorage.removeItem(key));
     Object.keys(sessionStorage)
       .filter((key) => key.startsWith(SESSION_STATE_PREFIX))
