@@ -138,3 +138,14 @@ describe('origins, reels and versions', () => {
     expect(countByOrigin(cards)).toEqual({ any: 3, search: 0, keyword: 2, discover: 0 });
   });
 });
+
+// Summaries saved before duplicate IDs were collapsed (96395e7) list the same
+// video several times; the card showed "4 videos" and repeated thumbnails
+// (React duplicate-key warning). A video counts once.
+test('a summary that lists a video twice counts and shows it once', () => {
+  const card = toCard({ type: 'merge', videoIds: ['aaaaaaaaaaa', 'aaaaaaaaaaa', 'aaaaaaaaaaa', 'bbbbbbbbbbb'], videoCount: 4, timestamp: 't' });
+  expect(card.title).toBe('Summary of 2 videos');
+  expect(card.meta).toMatch(/^2 videos/);
+  expect(card.thumbs).toHaveLength(2);
+  expect(new Set(card.thumbs).size).toBe(2);
+});

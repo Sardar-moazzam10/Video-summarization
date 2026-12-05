@@ -48,13 +48,15 @@ export const toCard = (item) => {
   const type = TYPES[item.type] ? item.type : 'search';
   const origin = ORIGINS[item.origin] ? item.origin : null;
   // A search keeps the id of its top result, so its card has a face too.
-  const ids = type === 'merge' || type === 'search' ? (item.videoIds || [])
+  // Summaries saved before duplicate IDs were collapsed can list a video twice.
+  const videoIds = [...new Set(item.videoIds || [])];
+  const ids = type === 'merge' || type === 'search' ? videoIds
     : type === 'reel' ? [item.video_id] : [item.videoId];
   const thumbs = ids.map(thumbUrl).filter(Boolean).slice(0, 3);
   let title = item.title || item.query || item.videoId || 'Untitled';
   let meta = '';
   if (type === 'merge') {
-    const n = item.videoCount || (item.videoIds || []).length || 1;
+    const n = videoIds.length || item.videoCount || 1;
     title = item.title || `Summary of ${plural(n, 'video')}`;
     meta = [plural(n, 'video'), origin && ORIGINS[origin], item.query && `“${item.query}”`].filter(Boolean).join(' · ');
   } else if (type === 'reel') {
