@@ -172,11 +172,17 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
-# CORS - explicit origins + regex to cover any localhost/127.0.0.1 port
+def cors_origin_regex(environment: str) -> Optional[str]:
+    """Any local port during development; production trusts ALLOWED_ORIGINS only."""
+    if environment.strip().lower() == "production":
+        return None
+    return r"http://(localhost|127\.0\.0\.1)(:\d+)?"
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=cors_origin_regex(settings.ENVIRONMENT),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
