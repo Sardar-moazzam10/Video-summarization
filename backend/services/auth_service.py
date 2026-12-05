@@ -652,7 +652,31 @@ class AuthService:
                     continue
                 seen.add(marker)
             unique.append(row)
+        await self._name_placeholder_summaries(unique)
         return unique
+
+    async def _name_placeholder_summaries(self, rows: list) -> None:
+        """Give "Summary of N videos" entries their videos' titles, read from the job.
+
+        The entry is written with the placeholder when the job starts; only the result
+        page replaced it, so a summary finished with the tab closed kept it for good.
+        """
+        from .summary_title import PLACEHOLDER, source_titles, summary_title
+
+        pending = [r for r in rows if r.get("type") == "merge" and PLACEHOLDER.match(str(r.get("title") or ""))]
+        if not pending:
+            return
+        jobs = await self._db["jobs"].find(
+            {"job_id": {"$in": [r["jobId"] for r in pending if r.get("jobId")]}},
+            {"_id": 0, "job_id": 1, "video_ids": 1,
+             "rights_snapshot.sources.source_id": 1, "rights_snapshot.sources.title": 1},
+        ).to_list(length=len(pending))
+        by_id = {j["job_id"]: j for j in jobs}
+        for row in pending:
+            job = by_id.get(row.get("jobId")) or {}
+            video_ids = job.get("video_ids") or row.get("videoIds") or []
+            if video_ids:
+                row["title"] = summary_title(video_ids, source_titles(job))
 
     async def clear_history(self, username: str) -> int:
         return (await self.history.delete_many({"username": username})).deleted_count

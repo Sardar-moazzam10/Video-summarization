@@ -176,3 +176,30 @@ def test_origin_is_limited_to_the_known_pages():
     assert HistoryItem(username="sam", type="merge", origin="discover").origin == "discover"
     with pytest.raises(ValidationError):
         HistoryItem(username="sam", type="merge", origin="somewhere-else")
+
+
+# A summary's Library entry kept its placeholder "Summary of N videos" unless the
+# browser was on the result page when the job finished (12 of 16 such entries
+# locally belonged to finished jobs). The job already holds its videos' titles.
+@pytest.mark.asyncio
+async def test_placeholder_title_is_named_after_the_jobs_videos(service):
+    await service._db["jobs"].insert_one({"job_id": "job-1", "video_ids": ["abc", "def"], "rights_snapshot": {
+        "sources": [{"source_id": "abc", "title": "How to Learn"}, {"source_id": "def", "title": "Deep Work"}]}})
+    await service.record_started_summary("sam", "job-1", ["abc", "def"], origin="discover")
+    rows = await service.get_history("sam")
+    assert rows[0]["title"] == "How to Learn + 1 more"
+
+
+@pytest.mark.asyncio
+async def test_placeholder_count_follows_the_distinct_videos(service):
+    await service.save_history(item(title="Summary of 4 videos", videoIds=["abc", "abc", "def", "def"], videoCount=4))
+    rows = await service.get_history("sam")
+    assert rows[0]["title"] == "Summary of 2 videos"
+
+
+@pytest.mark.asyncio
+async def test_a_title_the_result_page_saved_is_kept(service):
+    await service._db["jobs"].insert_one({"job_id": "job-1", "rights_snapshot": {
+        "sources": [{"source_id": "abc", "title": "Other name"}]}})
+    await service.save_history(item(title="A talk"))
+    assert (await service.get_history("sam"))[0]["title"] == "A talk"

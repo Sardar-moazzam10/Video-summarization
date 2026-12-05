@@ -16,6 +16,7 @@ from ..core.database import get_database
 from ..core.security import create_media_token, get_current_user, get_current_user_optional
 from ..services.reel_service import get_reel_service
 from .merge import _get_media_job, _get_owned_job, _source_titles, get_jobs_collection
+from ..services.summary_title import summary_title
 
 logger = logging.getLogger(__name__)
 
@@ -116,13 +117,7 @@ async def list_reel_sources(current_user: dict = Depends(get_current_user)):
         if key in seen or not os.path.exists(row.get("video_path") or ""):
             continue
         seen.add(key)
-        titles = _source_titles(row)
-        names = [titles[v] for v in video_ids if v in titles]
-        count = len(video_ids)
-        title = (
-            f"Summary of {count} video{'s' if count != 1 else ''}" if not names
-            else names[0] if len(names) == 1 else f"{names[0]} + {len(names) - 1} more"
-        )
+        title = summary_title(video_ids, _source_titles(row))
         sources.append({
             "job_id": row["job_id"],
             "title": title,
