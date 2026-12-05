@@ -1,7 +1,10 @@
 """Small upstream filters for obvious ASR control/noise fragments."""
 import re
 
-_NOISE_TOKEN = re.compile(r"\[(?:noise|inaudible|music|applause|silence|laughter)\]", re.I)
+# Sound cues captioners put in the text, in either bracket style: "[Music]", "(Laughter)".
+NON_SPEECH_CUE = re.compile(
+    r"[\[(](?:noise|inaudible|music|applause|silence|laughter|laughs|cheering)[\])]", re.I)
+_NOISE_TOKEN = NON_SPEECH_CUE
 _PUNCT_ONLY = re.compile(r"^[\W_]+$", re.UNICODE)
 
 def sanitize_asr_fragment(value: object) -> str:

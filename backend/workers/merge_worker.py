@@ -64,6 +64,10 @@ async def startup(ctx):
     except Exception as exc:
         logger.warning("Could not pre-warm embedding model in worker: %s", exc)
 
+    from ..services.grounding_check import get_nli_model
+    if get_nli_model() is not None:  # logs its own failure
+        logger.info("NLI contradiction-check model warmed up in worker process.")
+
     logger.info("Merge Worker is ready and listening for jobs from Redis...")
 
 

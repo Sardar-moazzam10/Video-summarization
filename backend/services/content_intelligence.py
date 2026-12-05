@@ -15,7 +15,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .manifest_boundary_repair import non_content_hits
-from .text_normalization import sanitize_asr_fragment, topic_keyphrase, sanitize_summary_text
+from .text_normalization import NON_SPEECH_CUE, sanitize_asr_fragment, topic_keyphrase, sanitize_summary_text
 
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
@@ -496,7 +496,7 @@ def _chapters(plan: ContentPlan, sentences: Sequence[str] = (), sentence_vectors
 
 # Best Quotes / Action Steps are taken verbatim from the selected source
 # clips, never generated: a quote that is not in the transcript must not exist.
-_STAGE_MARKER = re.compile(r"\((?:laughter|applause|music|cheering|laughs)\)", re.I)
+_STAGE_MARKER = NON_SPEECH_CUE
 _LEADING_CONNECTOR = re.compile(r"^(?:(?:and|so|but|well|now|okay|um|uh)[,]?\s+)+", re.I)
 _ADVICE = re.compile(
     r"^(?:start|stop|try|make|take|ask|remember|keep|find|write|give|focus|practice|"

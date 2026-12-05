@@ -180,6 +180,8 @@ def fake_backend(monkeypatch):
     monkeypatch.setattr(svc, "_model", model)
     monkeypatch.setattr(svc, "_tokenizer", tokenizer)
     monkeypatch.setattr(svc, "check_grounding", lambda *a, **kw: GroundingResult(is_grounded=True))
+    # Same for the NLI contradiction check (tested in backend/tests/test_contradiction_check.py).
+    monkeypatch.setattr(svc, "replace_contradicted_sentences", lambda text, source, **kw: (text, []))
     return model, tokenizer
 
 

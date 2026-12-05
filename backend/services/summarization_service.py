@@ -17,7 +17,9 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from ..core.config import get_settings
 from .duration_profiles import DurationProfile, get_summarization_config
-from .grounding_check import check_grounding, drop_sentences_with_unsupported_names
+from .grounding_check import (
+    check_grounding, drop_sentences_with_unsupported_names, replace_contradicted_sentences,
+)
 
 settings = get_settings()
 
@@ -567,18 +569,26 @@ class SummarizationService:
             print(f"[Summarizer] Chunk summarization failed: {e}")
             return _fallback()
 
-        def _drop_invented_names(candidate: str) -> str:
+        def _ground_claims(candidate: str) -> str:
             # BART-large-CNN wraps real content in invented news bylines
             # ("CNN's John Sutter says ..."); drop any sentence naming someone
             # or something this chunk's input never mentions.
             kept, dropped = drop_sentences_with_unsupported_names(candidate, text)
             for sentence, names in dropped:
                 print(f"[Summarizer] Dropped sentence with names not in source {names}: {sentence[:80]}")
+            if not kept:
+                return _fallback()
+            # Abstractive rewording can keep the source's words and flip their
+            # meaning; a sentence the input contradicts gives way to the input.
+            kept, contradicted = replace_contradicted_sentences(kept, text)
+            for flagged in contradicted:
+                print(f"[Summarizer] Replaced sentence the source contradicts (p={flagged.contradiction}): "
+                      f"{flagged.sentence[:80]} -> {(flagged.replacement or '(dropped)')[:80]}")
             return kept if kept else _fallback()
 
         reason = _quality_issue(summary)
         if not reason:
-            return _drop_invented_names(summary)
+            return _ground_claims(summary)
 
         print(f"[Summarizer] Quality issue detected ({reason}) — retrying with safer settings")
         try:
@@ -593,7 +603,7 @@ class SummarizationService:
             return _fallback()
 
         if not _quality_issue(retry):
-            return _drop_invented_names(retry)
+            return _ground_claims(retry)
 
         print("[Summarizer] Retry still failed quality checks — falling back to truncated original")
         return _fallback()
