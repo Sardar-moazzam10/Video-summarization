@@ -129,7 +129,7 @@ const TranscriptViewer = () => {
       }
     } catch (err) {
       console.error("Transcript fetch error:", err);
-      setError('Failed to fetch transcript. ' + err.message);
+      setError(err.message || 'The transcript could not be loaded. Please try again.');
     }
 
     setLoading(false);

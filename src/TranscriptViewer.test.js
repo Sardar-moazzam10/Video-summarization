@@ -83,7 +83,7 @@ test('a thrown fetch error is shown, not swallowed', async () => {
   fetchTranscript.mockRejectedValueOnce(new Error('boom'));
   renderAt();
   userEvent.type(screen.getByPlaceholderText(/YouTube Video ID or URL/), 'bad{enter}');
-  expect(await screen.findByText(/Failed to fetch transcript. boom/)).toBeInTheDocument();
+  expect(await screen.findByText(/^boom$/)).toBeInTheDocument();
 });
 
 test('copy puts the plain text on the clipboard', async () => {
