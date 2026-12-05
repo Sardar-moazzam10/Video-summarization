@@ -86,10 +86,11 @@ const PreflightDialog = ({ data, titleFor, onCancel, onContinue }) => {
                       : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                   }`}
                 >
-                  <div className="truncate mr-2 font-medium">
+                  <div className="truncate mr-2 font-medium min-w-0 flex-1">
                     {info.ready ? '✓ ' : '✗ '} {titleFor(vid) || vid}
                   </div>
-                  <div className="text-[11px] opacity-80 flex-shrink-0">
+                  {/* A long reason wraps instead of squeezing out the title. */}
+                  <div className="text-[11px] opacity-80 max-w-[55%] text-right">
                     {copy.rowStatus(info)}
                   </div>
                 </div>
