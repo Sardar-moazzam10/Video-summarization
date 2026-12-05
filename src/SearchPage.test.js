@@ -22,7 +22,7 @@ test('title discovery single never sends semantic intent', () => {
 });
 
 describe('preflight dialog copy', () => {
-  const { preflightCopy } = require('./SearchPage');
+  const { preflightCopy } = require('./components/merge/PreflightDialog.jsx');
   const blocked = { ready: false, error_code: 'YOUTUBE_REQUEST_BLOCKED', error: 'YouTube is limiting requests…' };
   const noCaptions = { ready: false, error_code: 'TRANSCRIPT_UNAVAILABLE', error: 'No captions to read quickly.' };
 

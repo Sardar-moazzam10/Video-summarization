@@ -139,3 +139,31 @@ test('a failed fetch shows the reason it failed', async () => {
   userEvent.click(screen.getByRole('button', { name: /Business/ }));
   expect(await screen.findByText("You've used today's 30 new searches.")).toBeInTheDocument();
 });
+
+// Discover started the job straight away; a video without captions then
+// failed the whole summary minutes later. It now checks first, like Search.
+test('videos without captions are caught before the summary starts', async () => {
+  const preflight = {
+    can_merge: false, ready_count: 1, ready_video_ids: ['v1'], unavailable_video_ids: ['v2'],
+    sources: { v1: { ready: true }, v2: { ready: false, error: 'No captions found', error_code: 'TRANSCRIPT_UNAVAILABLE' } },
+  };
+  global.fetch = jest.fn((url) => Promise.resolve(/preflight$/.test(url)
+    ? { ok: true, status: 200, json: async () => preflight }
+    : { ok: true, status: 200, json: async () => ({ job_id: 'job9' }) }));
+  renderPage();
+  userEvent.click(screen.getByRole('button', { name: /Science/ }));
+  await screen.findByText('pick v1');
+  userEvent.click(screen.getByText('pick v1'));
+  await screen.findByText('selected v1');
+  userEvent.click(screen.getByText('pick v2'));
+  await screen.findByText('selected v2');
+  userEvent.click(screen.getByText('do-merge'));
+
+  expect(await screen.findByRole('dialog')).toHaveTextContent("Some videos can't be summarized");
+  expect(global.fetch.mock.calls.some(([u]) => /\/api\/v1\/merge$/.test(u))).toBe(false);
+
+  userEvent.click(screen.getByRole('button', { name: 'Continue with 1 video' }));
+  expect(await screen.findByText('player page')).toBeInTheDocument();
+  const [, init] = global.fetch.mock.calls.find(([u]) => /\/api\/v1\/merge$/.test(u));
+  expect(JSON.parse(init.body)).toMatchObject({ video_ids: ['v1'], allow_partial_sources: true, origin: 'discover' });
+});

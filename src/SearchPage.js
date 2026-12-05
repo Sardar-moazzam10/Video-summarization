@@ -1,4 +1,3 @@
-import useDialogA11y from './utils/useDialogA11y.js';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -6,6 +5,7 @@ import SearchBar from './SearchBar.js';
 import VideoList from './VideoList.js';
 import { fetchRecommended, fetchVideos } from './youtubeApi.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
+import PreflightDialog, { checkSources } from './components/merge/PreflightDialog.jsx';
 import './Background.css';
 import './search-page.css';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
@@ -35,25 +35,6 @@ export const buildMergeRequest = (videoIds, durationMinutes, query, allowPartial
   discovery_query: (query || '').trim() || undefined,
   ...(allowPartial ? { allow_partial_sources: true } : {}),
 });
-
-// YouTube refusing our requests says nothing about the video, so it is stated
-// once in the heading instead of on every row.
-const BLOCKED = 'YOUTUBE_REQUEST_BLOCKED';
-
-export const preflightCopy = (pfData) => {
-  const notReady = Object.values(pfData?.sources || {}).filter((s) => !s.ready);
-  const allBlocked = notReady.length > 0 && notReady.every((s) => s.error_code === BLOCKED);
-  return {
-    title: allBlocked ? "We couldn't check these videos" : "Some videos can't be summarized",
-    note: allBlocked
-      ? 'YouTube is limiting requests right now. Nothing has been started. Try again in a few minutes.'
-      : pfData?.ready_count > 0
-        ? 'Nothing has been started. Continue with the videos that are ready, or pick others.'
-        : 'Nothing has been started. Pick other videos to summarize.',
-    rowStatus: (info) =>
-      info.ready ? 'Ready' : info.error_code === BLOCKED ? 'Not checked' : info.error || 'No captions found',
-  };
-};
 
 const RECENT_TYPES = ['merge'];
 const NO_TYPES = [];
@@ -85,8 +66,6 @@ const SearchPage = () => {
   );
   const [licenseFilter, setLicenseFilter] = useState('any');
   const [preflightData, setPreflightData] = useState(null);
-  const [showPreflightModal, setShowPreflightModal] = useState(false);
-  const preflightRef = useDialogA11y(showPreflightModal, () => setShowPreflightModal(false));
   const [pendingDuration, setPendingDuration] = useState(null);
   const [isPreflighting, setIsPreflighting] = useState(false);
   const navigate = useNavigate();
@@ -236,34 +215,20 @@ const SearchPage = () => {
     setIsLoading(true);
 
     try {
-      // Step 1: Preflight check before expensive merge creation if multi-video
-      if (selectedForMerge.length > 1) {
-        setIsPreflighting(true);
-        const pfRes = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge/preflight`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ video_ids: selectedForMerge }),
-        });
-
-        if (pfRes.status === 401) {
-          clearSession();
-          navigate('/login', { state: { sessionExpired: true } });
-          return;
-        }
-
-        if (pfRes.ok) {
-          const pfData = await pfRes.json();
-          if (!pfData.can_merge || (pfData.unavailable_video_ids && pfData.unavailable_video_ids.length > 0)) {
-            // Unavailable sources detected! Halt before creating any merge job.
-            setPreflightData(pfData);
-            setPendingDuration(durationMinutes);
-            setShowPreflightModal(true);
-            setIsLoading(false);
-            setIsPreflighting(false);
-            return;
-          }
-        }
-        setIsPreflighting(false);
+      setIsPreflighting(true);
+      const check = await checkSources(selectedForMerge);
+      setIsPreflighting(false);
+      if (check.unauthorized) {
+        clearSession();
+        navigate('/login', { state: { sessionExpired: true } });
+        return;
+      }
+      if (check.blocked) {
+        // Nothing is started until the user decides about the unusable videos.
+        setPreflightData(check.blocked);
+        setPendingDuration(durationMinutes);
+        setIsLoading(false);
+        return;
       }
 
       // If all sources ready or single source, proceed to normal merge
@@ -276,15 +241,14 @@ const SearchPage = () => {
   };
 
   const handleConfirmPartialMerge = async () => {
-    setShowPreflightModal(false);
-    if (!preflightData?.ready_video_ids?.length) {
+    const readyIds = preflightData?.ready_video_ids || [];
+    setPreflightData(null);
+    if (!readyIds.length) {
       setErrorMsg('No ready sources available to merge.');
       return;
     }
-    await executeMergeJob(preflightData.ready_video_ids, pendingDuration, true);
+    await executeMergeJob(readyIds, pendingDuration, true);
   };
-
-  const pfCopy = preflightCopy(preflightData);
 
   const handleRemoveVideo = (videoId) =>
     setSelectedForMerge((prev) => prev.filter((id) => id !== videoId));
@@ -449,85 +413,12 @@ const SearchPage = () => {
         isLoading={isLoading || isPreflighting}
       />
 
-      {/* Transcript Preflight Modal */}
-      <AnimatePresence>
-        {showPreflightModal && preflightData && (
-          <motion.div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <motion.div
-              ref={preflightRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="preflight-title"
-              tabIndex={-1}
-              data-testid="preflight-failure-modal"
-              className="w-full max-w-lg bg-dark-900 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-5"
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-xl font-bold" aria-hidden="true">
-                  ⚠️
-                </div>
-                <div>
-                  <h3 id="preflight-title" className="text-lg font-bold text-white">{pfCopy.title}</h3>
-                  <p className="text-xs text-dark-400">{pfCopy.note}</p>
-                </div>
-              </div>
-
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {Object.entries(preflightData.sources || {}).map(([vid, info]) => {
-                  const matchingVideo = pool.find(v => (v.id?.videoId || v.id) === vid);
-                  const title = matchingVideo?.snippet?.title || vid;
-                  return (
-                    <div
-                      key={vid}
-                      className={`p-3 rounded-xl border flex items-center justify-between text-xs ${
-                        info.ready
-                          ? 'bg-green-500/10 border-green-500/30 text-green-300'
-                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                      }`}
-                    >
-                      <div className="truncate mr-2 font-medium">
-                        {info.ready ? '✓ ' : '✗ '} {title}
-                      </div>
-                      <div className="text-[11px] opacity-80 flex-shrink-0">
-                        {pfCopy.rowStatus(info)}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  data-testid="preflight-cancel-btn"
-                  onClick={() => setShowPreflightModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 hover:bg-dark-700 text-dark-300 hover:text-white border border-dark-600 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                {preflightData.ready_count > 0 && (
-                  <button
-                    type="button"
-                    data-testid="proceed-partial-merge-btn"
-                    onClick={handleConfirmPartialMerge}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-accent-600 hover:bg-accent-500 text-white shadow-lg transition cursor-pointer"
-                  >
-                    Continue with {preflightData.ready_count} video{preflightData.ready_count > 1 ? 's' : ''}
-                  </button>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <PreflightDialog
+        data={preflightData}
+        titleFor={(vid) => pool.find((v) => (v.id?.videoId || v.id) === vid)?.snippet?.title}
+        onCancel={() => setPreflightData(null)}
+        onContinue={handleConfirmPartialMerge}
+      />
     </div>
   );
 };

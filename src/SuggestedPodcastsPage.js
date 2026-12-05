@@ -4,6 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { fetchVideos } from './youtubeApi.js';
 import VideoList from './VideoList.js';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
+import PreflightDialog, { checkSources } from './components/merge/PreflightDialog.jsx';
+import { clearSession } from './utils/session.js';
 import { sourceLimitMessage, toggleSource, useSourceLimit } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import PageGuide from './components/ui/PageGuide.jsx';
@@ -62,6 +64,7 @@ const SuggestedPodcastsPage = () => {
   const [error, setError] = useState('');
   const [selectedForMerge, setSelectedForMerge] = useSessionState('discover:selected', []);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [preflight, setPreflight] = useState(null);
   const [customTopic, setCustomTopic] = useState('');
 
   const handleTopicClick = useCallback(async (topic) => {
@@ -108,22 +111,30 @@ const SuggestedPodcastsPage = () => {
         durationSeconds: v.duration_seconds,
       }));
 
-  const handleMerge = async (durationMinutes) => {
-    if (selectedForMerge.length < 1) return;
-    setIsSubmitting(true);
+  const toLogin = () => {
+    clearSession();
+    navigate('/login', { state: { sessionExpired: true } });
+  };
 
+  const startJob = async (videoIds, durationMinutes, allowPartial = false) => {
+    setIsSubmitting(true);
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          video_ids: selectedForMerge,
+          video_ids: videoIds,
           target_duration_minutes: durationMinutes,
           generate_audio: false,
           generate_video: true,
           origin: 'discover',
+          ...(allowPartial ? { allow_partial_sources: true } : {}),
         }),
       });
+      if (res.status === 401) {
+        toLogin();
+        return;
+      }
       const data = await res.json();
       if (data.job_id) {
         // The topic has done its job; the page opens fresh next time.
@@ -140,6 +151,36 @@ const SuggestedPodcastsPage = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleMerge = async (durationMinutes) => {
+    if (selectedForMerge.length < 1) return;
+    setIsSubmitting(true);
+    let check;
+    try {
+      check = await checkSources(selectedForMerge);
+    } catch {
+      setError('Connection error. Make sure the backend is running.');
+      setIsSubmitting(false);
+      return;
+    }
+    setIsSubmitting(false);
+    if (check.unauthorized) {
+      toLogin();
+      return;
+    }
+    if (check.blocked) {
+      // Nothing is started until the user decides about the unusable videos.
+      setPreflight({ data: check.blocked, durationMinutes });
+      return;
+    }
+    await startJob(selectedForMerge, durationMinutes);
+  };
+
+  const handleContinueWithReady = async () => {
+    const { data, durationMinutes } = preflight;
+    setPreflight(null);
+    await startJob(data.ready_video_ids, durationMinutes, true);
   };
 
   const handleRemoveVideo = (videoId) =>
@@ -298,6 +339,13 @@ const SuggestedPodcastsPage = () => {
         onClear={handleClearSelection}
         onMerge={handleMerge}
         isLoading={isSubmitting}
+      />
+
+      <PreflightDialog
+        data={preflight?.data}
+        titleFor={(vid) => videos.find((v) => (v.id?.videoId || v.id) === vid)?.snippet?.title}
+        onCancel={() => setPreflight(null)}
+        onContinue={handleContinueWithReady}
       />
     </div>
   );
