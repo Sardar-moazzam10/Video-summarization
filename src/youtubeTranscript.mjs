@@ -136,6 +136,30 @@ export const extractSearchTerms = (keyword = '') => {
   return terms;
 };
 
+// Each match shows the caption before and after it, so two matches a caption
+// apart repeated the line between them. Matches whose shown captions overlap
+// become one passage, timed at the first.
+const mergeOverlappingPassages = (matches, transcript) => {
+  const merged = [];
+  for (const m of matches) {
+    const last = merged[merged.length - 1];
+    if (last && m.ctxFrom <= last.ctxTo) {
+      last.ctxTo = Math.max(last.ctxTo, m.ctxTo);
+      last.isExact = last.isExact || m.isExact;
+      last.text = `${last.text} ${m.text}`;
+      last.contextText = transcript
+        .slice(last.ctxFrom, last.ctxTo + 1)
+        .map((e) => e.text)
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+    } else {
+      merged.push({ ...m });
+    }
+  }
+  return merged;
+};
+
 /**
  * Search for a single keyword in the transcript with sliding window and token awareness.
  */
@@ -214,13 +238,15 @@ export const searchSingleKeywordInTranscript = (transcript, keyword) => {
           timestamp: entry.start,
           start: entry.start,
           isExact,
+          ctxFrom: i > 0 ? i - 1 : i,
+          ctxTo: next ? endIdx + 1 : endIdx,
         });
       }
       i = endIdx; // Advance outer loop past the matched window
     }
   }
 
-  return matches;
+  return mergeOverlappingPassages(matches, transcript);
 };
 
 /**
@@ -272,5 +298,5 @@ export const searchKeywordInTranscript = (transcript, keyword) => {
     deduplicated.push(match);
   }
 
-  return deduplicated;
+  return mergeOverlappingPassages(deduplicated, transcript);
 };
