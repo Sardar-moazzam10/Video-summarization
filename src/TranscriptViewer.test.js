@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import TranscriptViewer from './TranscriptViewer';
@@ -194,4 +194,21 @@ test('a pasted link is saved and downloaded under the video ID', async () => {
   // A caption's own line break would leave a line with no timestamp.
   expect(await read(blobsSeen[0])).toBe('00:00:00 - which means I had to write a lot of papers.');
   click.mockRestore();
+});
+
+// Without captions the server transcribes the audio, which took over three
+// minutes in testing; a bare spinner that long looks frozen.
+test('a slow fetch explains that transcribing from audio takes a few minutes', async () => {
+  jest.useFakeTimers();
+  try {
+    fetchTranscript.mockReturnValue(new Promise(() => {}));
+    renderAt();
+    userEvent.type(screen.getByPlaceholderText(/YouTube Video ID or URL/), 'arj7oStGLkU{enter}');
+    expect(await screen.findByText(/Fetching transcript/)).toBeInTheDocument();
+    expect(screen.queryByText(/from their audio/)).toBeNull();
+    act(() => { jest.advanceTimersByTime(10000); });
+    expect(screen.getByText(/from their audio, which can take a few minutes/)).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -12,6 +12,9 @@ const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
 
 const RECENT_TYPES = ['transcript-view'];
+// Caption fetches answer in a second or two; past this the server is
+// transcribing the audio, which takes minutes.
+const SLOW_FETCH_MS = 8000;
 
 const TranscriptViewer = () => {
   const { videoId: urlVideoId } = useParams();
@@ -91,6 +94,16 @@ const TranscriptViewer = () => {
       doFetch(decoded);
     }
   }, [urlVideoId]);
+
+  const [slowFetch, setSlowFetch] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      setSlowFetch(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlowFetch(true), SLOW_FETCH_MS);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const doFetch = async (id) => {
     setError('');
@@ -368,6 +381,11 @@ const TranscriptViewer = () => {
               ))}
             </div>
             <span style={styles.loadingText}>Fetching transcript...</span>
+            {slowFetch && (
+              <span style={styles.loadingText}>
+                Videos without captions are transcribed from their audio, which can take a few minutes.
+              </span>
+            )}
           </motion.div>
         )}
 
