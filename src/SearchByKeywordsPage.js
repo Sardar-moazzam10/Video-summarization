@@ -509,6 +509,15 @@ const SearchByKeywordsPage = () => {
           </motion.div>
         )}
 
+        {/* Matches alone hide how many videos were never checked. */}
+        {!loading && hasSearched && results.length > 0 && searchStats.scanned > 0 && (
+          <p style={{ color: 'rgba(255, 255, 255, 0.65)', fontSize: '14px', lineHeight: 1.6, margin: '0 0 16px' }}>
+            Found in {results.length} of {searchStats.scanned} videos.
+            {searchStats.skipped > 0 && ` ${searchStats.skipped} had no English captions.`}
+            {searchStats.unchecked > 0 && ` ${searchStats.unchecked} couldn't be checked because YouTube didn't answer; try again in a minute.`}
+          </p>
+        )}
+
         {/* Results — same vc-* card design language as Search & Discover */}
         {results.map((result, index) => {
           const videoId = getVideoId(result.video);
