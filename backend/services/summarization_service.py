@@ -19,6 +19,7 @@ from ..core.config import get_settings
 from .duration_profiles import DurationProfile, get_summarization_config
 from .grounding_check import (
     check_grounding, drop_sentences_with_unsupported_names, replace_contradicted_sentences,
+    strip_unsupported_attributions,
 )
 
 settings = get_settings()
@@ -573,6 +574,9 @@ class SummarizationService:
             # BART-large-CNN wraps real content in invented news bylines
             # ("CNN's John Sutter says ..."); drop any sentence naming someone
             # or something this chunk's input never mentions.
+            candidate, reattributed = strip_unsupported_attributions(candidate, text)
+            if reattributed:
+                print("[Summarizer] Removed speech attributions or repeated items the source does not say")
             kept, dropped = drop_sentences_with_unsupported_names(candidate, text)
             for sentence, names in dropped:
                 print(f"[Summarizer] Dropped sentence with names not in source {names}: {sentence[:80]}")

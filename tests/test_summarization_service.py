@@ -547,6 +547,17 @@ class TestGroundingIntegration:
 
         assert calls == [], "grounding should not run on the rewrite/_smooth path"
 
+    def test_invented_speech_attribution_is_removed_from_a_chunk(self, fake_backend):
+        """Job 8ba30f8c: '..., he adds.' on a talk that never says 'he adds'."""
+        _, tokenizer = fake_backend
+        tokenizer._output = CLEAN_SAMPLE.rstrip(".") + ", he adds."
+        service = svc.SummarizationService()
+        config = get_summarization_config(get_profile(20))
+
+        result = service._summarize_chunk("word " * 100, target_words=60, config=config)
+
+        assert result == CLEAN_SAMPLE
+
 
 # =====================================================================
 # Fix 3 — is recursive summarization actually needed at real sizes?
