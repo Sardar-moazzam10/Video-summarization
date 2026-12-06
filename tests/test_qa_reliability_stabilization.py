@@ -85,3 +85,12 @@ def test_asr_noise_never_becomes_topic_or_takeaway():
     assert sanitize_asr_fragment("[inaudible] ...") == ""
     assert sanitize_asr_fragment("!!!") == ""
     assert sanitize_asr_items(["[music]", "...", "gradient descent optimization"], min_words=2) == ["gradient descent optimization"]
+
+
+def test_caption_speaker_change_markers_never_reach_the_output():
+    # Job 4a1ef1b1 (Discover, BBC podcast): 229 transcript lines carry ">>",
+    # and the summary printed "in Lavington >> in Runda."
+    from backend.services.text_normalization import sanitize_asr_fragment, sanitize_summary_text
+    assert ">>" not in sanitize_summary_text("I tell my students that. in Lavington >> in Runda.")
+    assert sanitize_summary_text(">> So, what do you think?") == "So, what do you think?"
+    assert sanitize_asr_fragment(">> teacher quality") == "teacher quality"

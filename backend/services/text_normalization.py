@@ -5,10 +5,12 @@ import re
 NON_SPEECH_CUE = re.compile(
     r"[\[(](?:noise|inaudible|music|applause|silence|laughter|laughs|cheering)[\])]", re.I)
 _NOISE_TOKEN = NON_SPEECH_CUE
+# Captioners mark a change of speaker with ">>"; it is not speech.
+SPEAKER_CHANGE = re.compile(r"\s*>>+\s*")
 _PUNCT_ONLY = re.compile(r"^[\W_]+$", re.UNICODE)
 
 def sanitize_asr_fragment(value: object) -> str:
-    text = _NOISE_TOKEN.sub(" ", str(value or ""))
+    text = SPEAKER_CHANGE.sub(" ", _NOISE_TOKEN.sub(" ", str(value or "")))
     text = " ".join(text.split()).strip(" .,:;!?-–—")
     if not text or _PUNCT_ONLY.fullmatch(text):
         return ""
@@ -123,7 +125,7 @@ def sanitize_summary_text(text: str) -> str:
     if not text or not str(text).strip():
         return ""
     # 1. Clean spacing before punctuation marks (e.g. "output ." -> "output.")
-    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", str(text))
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", SPEAKER_CHANGE.sub(" ", str(text)))
     # 2. Fix multiple redundant periods (e.g. ".. " -> ". ")
     cleaned = re.sub(r"\.{2,}", ".", cleaned)
     # 3. Deduplicate immediate stuttered words (e.g. "and and" -> "and", "the the" -> "the")
