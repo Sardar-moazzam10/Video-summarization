@@ -77,3 +77,22 @@ def test_credits_after_a_closing_quote_are_removed():
     for credit in ("she says", "she writes", "he says"):
         assert credit not in text
     assert "bento box" in text and "pledged allegiance" in text and "waiting for the call" in text
+
+
+# Job c3842807 (15-min summary of the same talk): the credit ran on with
+# "of her social work career", so nothing ended right after the verb.
+def test_a_credit_that_runs_on_with_of_is_removed():
+    source = 'And I\'m more of the, "life\'s messy, clean it up, organize it and put it into a bento box."'
+    summary = '"Life\'s messy, clean it up, organize it and put it in a bento box," she says of her social work career. It is universal.'
+    text, changed = strip_unsupported_attributions(summary, source)
+    assert changed
+    assert "she says" not in text and "social work career" not in text
+    assert "bento box" in text and "It is universal." in text
+
+
+# Stored summary bc673e65: "He wrote 90 pages over 72 hours" describes an act;
+# only a credit after a quote treats "wrote" as reporting speech.
+def test_wrote_at_the_start_of_a_sentence_is_an_act_not_a_credit():
+    source = "I wrote 90 pages over 72 hours, pulling not one but two all-nighters."
+    summary = "He wrote 90 pages over 72 hours, pulling not one but two all-nighters."
+    assert strip_unsupported_attributions(summary, source) == (summary, False)

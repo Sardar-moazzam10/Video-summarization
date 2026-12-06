@@ -293,11 +293,15 @@ def unsupported_names(sentence: str, source_text: str) -> List[str]:
 # auditioned" credits the story to the wrong person. Only verbs that merely
 # report speech are removed: dropping "she thought" or "he believes" would
 # change what the sentence claims.
-_REPORTING_VERBS = r"(?:says|said|adds|added|explains|explained|notes|noted|argues|argued|claims|claimed|writes|wrote)"
+_REPORTING_VERBS = r"(?:says|said|adds|added|explains|explained|notes|noted|argues|argued|claims|claimed)"
+# After a quote "she writes" only credits the quote; leading "He wrote 90 pages" is an act.
+_QUOTE_CREDIT_VERBS = r"(?:says|said|adds|added|explains|explained|notes|noted|argues|argued|claims|claimed|writes|wrote)"
 _LEADING_ATTRIBUTION = re.compile(
     rf"(^|(?<=[.!?]\s))((he|she|they)\s+({_REPORTING_VERBS}))(\s+that)?,?\s+(\w)", re.I)
-# A closing quote may sit between the comma and the credit: '"...a bento box," she says.'
-_TRAILING_ATTRIBUTION = re.compile(rf",([\"”'’]?)\s*((he|she|they)\s+({_REPORTING_VERBS}))(?=\s*[.!?,])", re.I)
+# A closing quote may sit between the comma and the credit, and the credit may
+# run on: '"...a bento box," she says of her social work career.'
+_TRAILING_ATTRIBUTION = re.compile(
+    rf",([\"”'’]?)\s*((he|she|they)\s+({_QUOTE_CREDIT_VERBS}))(\s+of\s[^.!?\"”]*)?(?=\s*[.!?,])", re.I)
 _REPEATED_ITEM = re.compile(r"\b([A-Za-z][A-Za-z'\-]*), \1\b", re.I)
 
 
