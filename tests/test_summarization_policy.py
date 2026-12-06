@@ -183,6 +183,21 @@ class TestDeduplicate:
                 "Gamma introduces yet another distinct subject.")
         assert len(deduplicate_sentences(text, embedder=embedder).split(".")) == len(text.split("."))
 
+    # Job 01877e5d (30-min keyword summary of MIT 6.0002 lecture 11) printed
+    # "IBM Watson-- cancer diagnosis." right after the sentence it was cut from;
+    # the fragment scored below the similarity threshold, so it was kept.
+    def test_drops_a_later_fragment_of_a_kept_sentence(self, embedder):
+        full = "IBM Watson-- cancer diagnosis-- are all just examples of machine learning being used everywhere."
+        text = f"Facebook uses this to recognize faces. {full} IBM Watson-- cancer diagnosis. It learned a model."
+        out = deduplicate_sentences(text, embedder=embedder)
+        assert out.count("IBM Watson") == 1
+        assert full in out and "It learned a model." in out
+
+    def test_keeps_a_short_sentence_whose_words_are_scattered_elsewhere(self, embedder):
+        text = ("The program did not learn anything from the data it saw. "
+                "But it really didn't learn.")
+        assert deduplicate_sentences(text, embedder=embedder) == text
+
     def test_single_sentence_untouched(self, embedder):
         text = "Only one sentence here."
         assert deduplicate_sentences(text, embedder=embedder) == text

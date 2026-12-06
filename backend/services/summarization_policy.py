@@ -378,6 +378,16 @@ def _is_fragment_of(short: str, full: str) -> bool:
     return all(w in full_words for w in short_words)
 
 
+def _is_cut_from(short: str, full: str, min_words: int = 3) -> bool:
+    """`short` is an unbroken run of `full`'s words ("IBM Watson-- cancer diagnosis.")."""
+    words = lambda s: re.findall(r"[a-z0-9']+", s.lower())
+    short_words, full_words = words(short), words(full)
+    n = len(short_words)
+    if n < min_words or n >= len(full_words):
+        return False
+    return any(full_words[i:i + n] == short_words for i in range(len(full_words) - n + 1))
+
+
 def deduplicate_sentences(
     text: str,
     embedder=None,
@@ -407,6 +417,10 @@ def deduplicate_sentences(
     for i in range(1, len(sentences)):
         scores = [float(vectors[i] @ vectors[j]) for j in kept_idx]
         best = max(range(len(kept_idx)), key=scores.__getitem__)
+        # A piece cut from a kept sentence can score below the threshold
+        # against it, so similarity alone lets it through.
+        if any(_is_cut_from(sentences[i], sentences[j]) for j in kept_idx):
+            continue
         if scores[best] < threshold:
             kept_idx.append(i)
         elif _is_fragment_of(sentences[kept_idx[best]], sentences[i]):
