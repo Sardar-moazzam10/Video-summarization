@@ -34,6 +34,10 @@ export default function ResultLayout({
   const menuRef = useRef(null);
 
   const summaryUnavailable = Boolean(resultData?.summary_unavailable);
+  // A keyword summary is capped at what the videos say about the keyword, so
+  // the video made can be shorter than the length asked for.
+  const madeSeconds = Number(resultData?.video_duration_seconds) || 0;
+  const summaryMinutes = madeSeconds > 0 ? Math.max(1, Math.round(madeSeconds / 60)) : (resultData?.target_duration_minutes || 0);
   const takeaways = richOutput?.key_takeaways || [];
   const actionSteps = richOutput?.action_steps || [];
   const chapters = richOutput?.chapters || [];
@@ -179,7 +183,7 @@ export default function ResultLayout({
             <span className={`rv-chip ${statusOk ? 'ok' : 'warn'}`}>{statusOk && <span aria-hidden="true">✓</span>}<span>{subtitleText}</span></span>
             {jobQuery && <span className="rv-chip topic">Topic <b>“{jobQuery}”</b></span>}
             {videoIds.length > 0 && <span className="rv-chip">{videoIds.length} {videoIds.length === 1 ? 'video' : 'videos'}</span>}
-            {resultData?.target_duration_minutes && <span className="rv-chip">{resultData.target_duration_minutes} min summary</span>}
+            {summaryMinutes > 0 && <span className="rv-chip">{summaryMinutes} min summary</span>}
             {richOutput?.style_applied && <span className="rv-chip">Style: {richOutput.style_applied}</span>}
             {qualityReady && (
               <button type="button" className="rv-chip rv-chip--btn" onClick={() => openTab('trust')}>

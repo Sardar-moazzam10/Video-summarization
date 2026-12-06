@@ -58,3 +58,15 @@ test('a chapter plays where its moment sits in the highlight video, and a cut mo
   expect(screen.queryAllByRole('button', { name: /8:19/ })).toHaveLength(0);
   expect(screen.queryAllByRole('button', { name: /Left Out/ })).toHaveLength(0);
 });
+
+test('the length chip shows the video that was made, not the length that was asked for', () => {
+  // Job 01877e5d asked for 30 min; the videos had 18 min on the keyword, so the video is 16:43.
+  renderResult({ target_duration_minutes: 30, video_duration_seconds: 1003.1, highlight_segments: [] });
+  expect(screen.getByText('17 min summary')).toBeInTheDocument();
+  expect(screen.queryByText('30 min summary')).not.toBeInTheDocument();
+});
+
+test('without a video the chip falls back to the length asked for', () => {
+  renderResult({ target_duration_minutes: 10, video_duration_seconds: 0, highlight_segments: [] });
+  expect(screen.getByText('10 min summary')).toBeInTheDocument();
+});
