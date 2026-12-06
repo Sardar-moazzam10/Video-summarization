@@ -94,3 +94,24 @@ def test_caption_speaker_change_markers_never_reach_the_output():
     assert ">>" not in sanitize_summary_text("I tell my students that. in Lavington >> in Runda.")
     assert sanitize_summary_text(">> So, what do you think?") == "So, what do you think?"
     assert sanitize_asr_fragment(">> teacher quality") == "teacher quality"
+
+
+def test_unfinished_sentences_are_dropped_from_summaries():
+    # Real sentences from stored summaries (jobs 4a1ef1b1, b3cacc8b, e9120a7d).
+    from backend.services.text_normalization import sanitize_summary_text
+    text = ("Teacher quality matters. in Kuna because they drove a Range Rover. "
+            "Both brains have a rational decision-maker in them, but the procratinator's. "
+            "Well, maybe not today, but. If you don't do better than your parents. You regressed.")
+    assert sanitize_summary_text(text) == "Teacher quality matters. You regressed."
+
+
+def test_whole_sentences_that_look_close_are_kept():
+    from backend.services.text_normalization import sanitize_summary_text
+    text = ("90 percent of happiness is predicted by how the brain sees the world. "
+            "iPhone sales fell. Dr. Smith agrees, e.g. on sleep. If you can, start early. It was her father's.")
+    assert sanitize_summary_text(text) == text
+
+
+def test_a_summary_made_only_of_fragments_is_not_emptied():
+    from backend.services.text_normalization import sanitize_summary_text
+    assert sanitize_summary_text("a recall.") == "a recall."

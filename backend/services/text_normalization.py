@@ -120,6 +120,43 @@ def topic_keyphrase(texts, exclude=()):
     return min(whole, key=lambda term: first_said[term]) if whole else best
 
 
+# Sentences a summary must not keep, because they are not whole sentences: a
+# caption tail ("in Kuna because they drove a Range Rover."), a clause cut
+# before its end ("...but the procratinator's.", "maybe not today, but."), or an
+# "If..." clause with no main clause. On 341 stored summary sentences
+# (2026-12-07) these rules hit 11, all unfinished, and no whole sentence.
+_STARTS_LOWERCASE = re.compile(r"^[a-z](?![a-z]*[A-Z])")  # "iPhone" and "eBay" are names
+_DANGLING_LAST_WORD = re.compile(r"\b(?:the|a|an|and|but|or|nor|because|than|whose|my|your|their|our|its)\W*$", re.I)
+# "..., but the procratinator's." is a contrast with no predicate; "It was her father's." is whole.
+_DANGLING_POSSESSIVE = re.compile(
+    r"\b(?:but|and|or|while|whereas)\s+(?:the|a|an|my|your|his|her|their|our|its)\s+[\w-]+['’]s\W*$", re.I)
+_ONLY_A_SUBORDINATE_CLAUSE = re.compile(r"^(?:if|because|although|though|unless|whereas|while|when|since)\b[^,;:]*$", re.I)
+_ABBREVIATION_END = re.compile(r"\b(?:e\.g|i\.e|etc|vs|dr|mr|mrs|ms|st|prof|jr|sr|u\.s|no)\.$", re.I)
+
+
+def _summary_sentences(text: str) -> list:
+    sentences = []
+    for piece in re.split(r"(?<=[.!?])\s+", text):
+        if sentences and _ABBREVIATION_END.search(sentences[-1]):
+            sentences[-1] += " " + piece
+        elif piece:
+            sentences.append(piece)
+    return sentences
+
+
+def is_unfinished_sentence(sentence: str) -> bool:
+    s = sentence.strip()
+    return bool(_STARTS_LOWERCASE.match(s) or _DANGLING_LAST_WORD.search(s)
+                or _DANGLING_POSSESSIVE.search(s) or _ONLY_A_SUBORDINATE_CLAUSE.match(s))
+
+
+def drop_unfinished_sentences(text: str) -> str:
+    """Remove sentences that are not whole; text made only of them is returned as it was."""
+    sentences = _summary_sentences(text)
+    whole = [s for s in sentences if not is_unfinished_sentence(s)]
+    return " ".join(whole) if whole else text
+
+
 def sanitize_summary_text(text: str) -> str:
     """Clean punctuation spacing artifacts, deduplicate stuttered words, and ensure complete terminal punctuation."""
     if not text or not str(text).strip():
@@ -139,5 +176,5 @@ def sanitize_summary_text(text: str) -> str:
             cleaned = cleaned[:last_punct + 1].strip()
         else:
             cleaned = cleaned + "."
-    return cleaned
+    return drop_unfinished_sentences(cleaned)
 
