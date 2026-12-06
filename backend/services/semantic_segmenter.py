@@ -33,9 +33,10 @@ timestamps -> empty list, and the caller falls back to the legacy path.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
@@ -595,6 +596,64 @@ def _segment_cache_key(raw_segments, video_id, min_duration, max_duration, embed
                         _PUNCTUATION_TRUST_RATIO, list(raw_segments)])
 
 
+# The in-memory cache above lives in one process: the keyword-length check (API)
+# and the summary job (worker) each segmented the same video again, 25 s idle
+# and ~47 s with a job running. Segments are also stored in the database, under
+# the same key, once enable_segment_store() is called (API and worker startup;
+# never in tests).
+SEGMENT_STORE_COLLECTION = "semantic_segments"
+_store_enabled = False
+logger = logging.getLogger(__name__)
+
+
+def enable_segment_store(enabled: bool = True) -> None:
+    global _store_enabled
+    _store_enabled = enabled
+
+
+def _segment_to_doc(segment: "SemanticSegment") -> Dict:
+    doc = {}
+    for f in fields(segment):
+        value = getattr(segment, f.name)
+        if f.name == "embedding":
+            value = None if value is None else {
+                "dtype": str(np.asarray(value).dtype), "data": np.asarray(value).tobytes()}
+        elif f.name == "sentences":
+            value = [{"text": x.text, "start": x.start, "end": x.end} for x in value]
+        doc[f.name] = value
+    return doc
+
+
+def _segment_from_doc(doc: Dict) -> "SemanticSegment":
+    values = dict(doc)
+    vector = values.get("embedding")
+    values["embedding"] = None if vector is None else np.frombuffer(vector["data"], dtype=vector["dtype"]).copy()
+    values["sentences"] = [Sentence(**x) for x in values.get("sentences") or []]
+    known = {f.name for f in fields(SemanticSegment)}
+    return SemanticSegment(**{k: v for k, v in values.items() if k in known})
+
+
+def _stored_segments(key: str) -> Optional[List["SemanticSegment"]]:
+    try:
+        from ..core.database import get_sync_database
+        doc = get_sync_database()[SEGMENT_STORE_COLLECTION].find_one({"_id": key})
+        return [_segment_from_doc(d) for d in doc["segments"]] if doc else None
+    except Exception as exc:
+        logger.warning("Stored segments %s could not be read (%s); segmenting again", key[:12], exc)
+        return None
+
+
+def _store_segments(key: str, video_id: str, segments: List["SemanticSegment"]) -> None:
+    try:
+        from datetime import datetime, timezone
+        from ..core.database import get_sync_database
+        get_sync_database()[SEGMENT_STORE_COLLECTION].replace_one({"_id": key}, {
+            "_id": key, "video_id": video_id, "segments": [_segment_to_doc(x) for x in segments],
+            "created_at": datetime.now(timezone.utc)}, upsert=True)
+    except Exception as exc:
+        logger.warning("Segments for %s could not be stored (%s)", video_id, exc)
+
+
 def build_semantic_segments(
     raw_segments: Sequence[Dict],
     video_id: str = "",
@@ -625,6 +684,13 @@ def build_semantic_segments(
         import copy
         return copy.deepcopy(cached)
 
+    if key is not None and _store_enabled:
+        stored = _stored_segments(key)
+        if stored:
+            _remember_segments(key, stored)
+            print(f"[Segmenter] Stored segments for {video_id or 'video'} ({len(stored)}) — skipping re-embedding")
+            return stored
+
     sentences = build_sentences(raw_segments)
     if not sentences:
         return []
@@ -637,13 +703,19 @@ def build_semantic_segments(
     )
 
     if key is not None and segments:
-        import copy
-        _SEGMENT_CACHE[key] = copy.deepcopy(segments)
-        _SEGMENT_CACHE.move_to_end(key)
-        while len(_SEGMENT_CACHE) > _SEGMENT_CACHE_MAX:
-            _SEGMENT_CACHE.popitem(last=False)
+        _remember_segments(key, segments)
+        if _store_enabled:
+            _store_segments(key, video_id, segments)
 
     return segments
+
+
+def _remember_segments(key: str, segments: List["SemanticSegment"]) -> None:
+    import copy
+    _SEGMENT_CACHE[key] = copy.deepcopy(segments)
+    _SEGMENT_CACHE.move_to_end(key)
+    while len(_SEGMENT_CACHE) > _SEGMENT_CACHE_MAX:
+        _SEGMENT_CACHE.popitem(last=False)
 
 
 def clear_segment_cache() -> None:

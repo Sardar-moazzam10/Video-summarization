@@ -70,3 +70,13 @@ def make_transcript(topics, entries_per_topic=12, entry_seconds=2.5, start=0.0):
 @pytest.fixture
 def transcript_factory():
     return make_transcript
+
+
+@pytest.fixture(autouse=True)
+def no_segment_store():
+    """Segments are stored in Mongo only by the running app; a test that runs the
+    app's startup must not leave that on for the tests after it."""
+    from backend.services.semantic_segmenter import enable_segment_store
+    enable_segment_store(False)
+    yield
+    enable_segment_store(False)

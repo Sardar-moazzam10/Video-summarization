@@ -55,6 +55,8 @@ async def lifespan(app: FastAPI):
         from .services.fusion_engine import get_sentence_transformer
         get_sentence_transformer()
         print("[OK] Sentence-BERT embedding model pre-loaded")
+        from .services.semantic_segmenter import enable_segment_store
+        enable_segment_store()
     except Exception as e:
         print(f"[WARN] Could not pre-load embedding model: {e}")
 

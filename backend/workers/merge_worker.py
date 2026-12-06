@@ -102,6 +102,8 @@ async def startup(ctx):
         from ..services.fusion_engine import get_sentence_transformer
         get_sentence_transformer()
         logger.info("Sentence-BERT embedding model warmed up in worker process.")
+        from ..services.semantic_segmenter import enable_segment_store
+        enable_segment_store()
     except Exception as exc:
         logger.warning("Could not pre-warm embedding model in worker: %s", exc)
 
