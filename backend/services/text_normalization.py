@@ -7,6 +7,7 @@ NON_SPEECH_CUE = re.compile(
 _NOISE_TOKEN = NON_SPEECH_CUE
 # Captioners mark a change of speaker with ">>"; it is not speech.
 SPEAKER_CHANGE = re.compile(r"\s*>>+\s*")
+SPOKEN_REPEAT = re.compile(r"\b(?!had\b)([A-Za-z'’]{2,}|a)(?:\s+\1\b)+", re.IGNORECASE)
 _PUNCT_ONLY = re.compile(r"^[\W_]+$", re.UNICODE)
 
 def sanitize_asr_fragment(value: object) -> str:
@@ -165,8 +166,10 @@ def sanitize_summary_text(text: str) -> str:
     cleaned = re.sub(r"\s+([.,!?;:])", r"\1", SPEAKER_CHANGE.sub(" ", str(text)))
     # 2. Fix multiple redundant periods (e.g. ".. " -> ". ")
     cleaned = re.sub(r"\.{2,}", ".", cleaned)
-    # 3. Deduplicate immediate stuttered words (e.g. "and and" -> "and", "the the" -> "the")
-    cleaned = re.sub(r"\b(and|the|that|in|to|of|is|a|an)\s+\1\b", r"\1", cleaned, flags=re.IGNORECASE)
+    # 3. A word said again straight away is a stutter: "aquarium aquarium aquarium",
+    # "been been been" (job 30a55e09). Single letters are left alone, so a spelled
+    # name like "P P U foam" survives; so is "had had", which is grammar.
+    cleaned = SPOKEN_REPEAT.sub(r"\1", cleaned)
     # 4. Collapse multi-spaces
     cleaned = re.sub(r"[ \t]+", " ", cleaned).strip()
     # 5. Ensure complete sentence termination (do not leave trailing incomplete fragment)

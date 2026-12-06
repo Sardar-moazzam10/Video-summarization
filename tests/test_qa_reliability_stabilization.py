@@ -115,3 +115,14 @@ def test_whole_sentences_that_look_close_are_kept():
 def test_a_summary_made_only_of_fragments_is_not_emptied():
     from backend.services.text_normalization import sanitize_summary_text
     assert sanitize_summary_text("a recall.") == "a recall."
+
+
+def test_stuttered_words_are_said_once():
+    # Job 30a55e09 (keyword summary): the transcript's stutters reached the summary.
+    from backend.services.text_normalization import sanitize_summary_text
+    text = ("This is an aquarium aquarium aquarium in natural natural stone. "
+            "The house had already been been been before. It is made of P P U foam. "
+            "She had had enough. The the plan worked.")
+    assert sanitize_summary_text(text) == (
+        "This is an aquarium in natural stone. The house had already been before. "
+        "It is made of P P U foam. She had had enough. The plan worked.")
