@@ -325,6 +325,72 @@ def strip_unsupported_attributions(summary_text: str, source_text: str):
     return text, text != summary_text
 
 
+def _unattested_subjects(sentence: str, source: str, speakers: str = "") -> List[str]:
+    """Names that act in `sentence` ("Guttag started", "Grimson says") without the
+    source ever putting that name before that word. Checked where a name is the
+    subject: opening the sentence, or followed by a speech verb anywhere.
+
+    A speaker named in the video's title is exempt: the model turning Tim Urban's
+    "I" into "Tim Urban" in his own talk is true. A run opening with an article
+    ("The Monkey") names a thing or character, not a person who could be
+    misattributed."""
+    found = []
+    for name in _name_candidates(sentence):
+        if re.match(r"(?:the|a|an)\s", name, re.I) or (speakers and f" {_fold(name)} " in speakers):
+            continue
+        # A name the source never mentions is drop_sentences_with_unsupported_names'
+        # case; here only people the source does mention can be misattributed.
+        if f" {_fold(name)} " not in source:
+            continue
+        for m in re.finditer(rf"(?<![\w'’]){re.escape(name)}\s+([a-z][a-z'’]*)", sentence):
+            verb = m.group(1)
+            if f" {_fold(f'{name} {verb}')} " in source:
+                continue
+            if verb in _ATTRIBUTION_VERBS:
+                found.append(f"{name} {verb}")      # "Grimson says": never said so
+            elif not sentence[:m.start()].strip(" \"'“") and _first_person_claim(sentence[m.end(1) - len(verb):], source):
+                found.append(f"{name} {verb}")      # the speaker's "I started" given to Guttag
+    return found
+
+
+def _is_first_person(preceding: List[str]) -> bool:
+    """["i"], ["we"], or a contraction folded apart: ["i", "ve"], ["we", "re"]."""
+    if preceding[-1:] and preceding[-1] in ("i", "we"):
+        return True
+    return len(preceding) >= 2 and preceding[-1] in ("ve", "m", "d", "ll", "re") and preceding[-2] in ("i", "we")
+
+
+def _first_person_claim(predicate: str, source: str) -> bool:
+    """Whether the source says `predicate` ("started working in ...") only in the
+    first person. A name standing in for "she" ("Gillian Lynne was a dancer") is
+    usually right; one standing in for "I" credits the speaker's words to someone
+    else."""
+    words = _fold(predicate).split()[:3]
+    if len(words) < 2:
+        return False
+    phrase = " ".join(words)
+    contexts = [source[max(0, m.start() - 12):m.start()].split()
+                for m in re.finditer(rf"(?<= ){re.escape(phrase)}(?= )", source)]
+    return bool(contexts) and all(_is_first_person(c) for c in contexts)
+
+
+def drop_sentences_with_unattested_subjects(summary_text: str, source_text: str, speaker_text: str = ""):
+    """The name check passes a sentence whose people are all in the source but are
+    made to do what the source never has them do: an abstractive model swaps the
+    speaker's "I" for a name it saw nearby. `speaker_text` is the videos' titles.
+    Return (kept_text, dropped) where `dropped` lists (sentence, name-verb pairs)."""
+    source = f" {_fold(source_text)} "
+    speakers = f" {_fold(speaker_text)} " if speaker_text else ""
+    kept, dropped = [], []
+    for sentence in _sentence_split(summary_text):
+        missing = _unattested_subjects(sentence, source, speakers)
+        if missing:
+            dropped.append((sentence, missing))
+        else:
+            kept.append(sentence)
+    return " ".join(kept).strip(), dropped
+
+
 def drop_sentences_with_unsupported_names(summary_text: str, source_text: str):
     """Return (kept_text, dropped) where `dropped` lists (sentence, names)."""
     kept, dropped = [], []

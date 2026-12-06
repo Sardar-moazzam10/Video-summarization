@@ -3598,6 +3598,15 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                 )
                 from ..services.text_normalization import sanitize_summary_text
                 summary_text = sanitize_summary_text(summary_text)
+                # The model can make a person in the transcript the subject of
+                # what someone else said ("I started in AI" -> "Professor Guttag
+                # started"). The titles name the speaker, whose "I" may be named.
+                from ..services.grounding_check import drop_sentences_with_unattested_subjects
+                speaker_text = " ".join(_source_titles({"rights_snapshot": getattr(job, "rights_snapshot", None) or {}}).values())
+                summary_text, misattributed = drop_sentences_with_unattested_subjects(
+                    summary_text, fusion_result.narrative, speaker_text)
+                for sentence, pairs in misattributed:
+                    print(f"[Summarizer] Dropped sentence crediting {pairs} with what the transcript does not: {sentence[:80]}")
                 t_bart_dur = round(perf_counter() - t_bart_start, 3)
                 job.stage_timings_seconds["bart_summarization"] = t_bart_dur
 
