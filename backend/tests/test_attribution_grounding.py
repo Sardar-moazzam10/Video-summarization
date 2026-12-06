@@ -58,3 +58,22 @@ def test_a_repetition_the_speaker_said_is_kept():
 def test_names_are_left_to_the_name_check():
     sentence = "Robinson says creativity matters."
     assert strip_unsupported_attributions(sentence, SOURCE) == (sentence, False)
+
+
+# Job e9120a7d (30-min Discover summary with Brené Brown's talk) kept three
+# credits after a closing quote: the trailing pattern needed the pronoun right
+# after the comma, and "writes" was not a reporting verb. The talk is in her
+# own voice, and the last one even calls her "he".
+def test_credits_after_a_closing_quote_are_removed():
+    from backend.services.grounding_check import strip_unsupported_attributions
+    source = ('And I\'m more of the, "life\'s messy, clean it up, organize it and put it into a bento box." '
+              "I could not believe I had pledged allegiance to research. "
+              "We numb vulnerability -- when we're waiting for the call.")
+    summary = ('"Life\'s messy, clean it up, organize it and put it into a bento box," she says. '
+               '"I could not believe I had pledged allegiance to research," she writes. '
+               '"We numb vulnerability -- when we\'re waiting for the call," he says.')
+    text, changed = strip_unsupported_attributions(summary, source)
+    assert changed
+    for credit in ("she says", "she writes", "he says"):
+        assert credit not in text
+    assert "bento box" in text and "pledged allegiance" in text and "waiting for the call" in text

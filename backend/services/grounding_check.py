@@ -293,10 +293,11 @@ def unsupported_names(sentence: str, source_text: str) -> List[str]:
 # auditioned" credits the story to the wrong person. Only verbs that merely
 # report speech are removed: dropping "she thought" or "he believes" would
 # change what the sentence claims.
-_REPORTING_VERBS = r"(?:says|said|adds|added|explains|explained|notes|noted|argues|argued|claims|claimed)"
+_REPORTING_VERBS = r"(?:says|said|adds|added|explains|explained|notes|noted|argues|argued|claims|claimed|writes|wrote)"
 _LEADING_ATTRIBUTION = re.compile(
     rf"(^|(?<=[.!?]\s))((he|she|they)\s+({_REPORTING_VERBS}))(\s+that)?,?\s+(\w)", re.I)
-_TRAILING_ATTRIBUTION = re.compile(rf",\s*((he|she|they)\s+({_REPORTING_VERBS}))(?=\s*[.!?,])", re.I)
+# A closing quote may sit between the comma and the credit: '"...a bento box," she says.'
+_TRAILING_ATTRIBUTION = re.compile(rf",([\"”'’]?)\s*((he|she|they)\s+({_REPORTING_VERBS}))(?=\s*[.!?,])", re.I)
 _REPEATED_ITEM = re.compile(r"\b([A-Za-z][A-Za-z'\-]*), \1\b", re.I)
 
 
@@ -314,7 +315,7 @@ def strip_unsupported_attributions(summary_text: str, source_text: str):
         return m.group(1) + m.group(6).upper()
 
     def trailing(m):
-        return m.group(0) if said_in_source(m.group(1)) else ""
+        return m.group(0) if said_in_source(m.group(2)) else m.group(1)
 
     def repeated(m):
         return m.group(0) if said_in_source(f"{m.group(1)} {m.group(1)}") else m.group(1)
