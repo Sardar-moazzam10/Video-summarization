@@ -20,6 +20,15 @@ def as_job_owner():
     app.dependency_overrides.pop(get_current_user, None)
 
 
+@pytest.fixture(autouse=True)
+def no_real_database():
+    """Stored chat vectors go to an in-memory collection, never a real Mongo."""
+    from backend.tests.test_chat_vectors import FakeCollection
+    collection = FakeCollection()
+    with patch("backend.core.database.get_database", AsyncMock(return_value={"chat_passage_vectors": collection})):
+        yield collection
+
+
 def _jobs_returning(job):
     """Patch only the jobs lookup, so the real ownership check still runs."""
     collection = MagicMock()
@@ -304,3 +313,26 @@ async def test_a_citation_starting_just_before_a_kept_clip_can_still_jump_to_it(
     citation = resp.json()["citations"][0]
     assert citation["timestamp_label"] == "01:50"
     assert citation["highlight_seconds"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_first_question_uses_stored_passage_vectors(mock_job_data, no_real_database):
+    """Vectors prepared after the job completed are read back; the transcript is not encoded again."""
+    from backend.api import chat as chat_api
+    lines = [{"video_id": "vid_abc", "start_time": 110.0, "end_time": 140.0,
+              "text": "Gradient descent minimizes the cost function by taking small steps downhill."}]
+    embedder = MagicMock()
+    embedder.encode = MagicMock(side_effect=lambda t, **kw: np.array([[1.0, 0.0]] * len(t)) if isinstance(t, list) else np.array([1.0, 0.0]))
+    with _jobs_returning(mock_job_data), \
+         patch("backend.api.chat._full_transcript_segments", AsyncMock(return_value=lines)), \
+         patch("backend.api.chat.get_sentence_transformer", return_value=embedder):
+        await chat_api._stored_passage_vectors(chat_api._passages(lines))
+        assert len(no_real_database.docs) == 1
+        embedder.encode.reset_mock()
+        with patch.dict("backend.api.chat._JOB_EMBEDDINGS_CACHE", {}, clear=True):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post("/api/v1/chat/test-chat-job-123/ask",
+                                         json={"question": "What does gradient descent minimize?"})
+    assert resp.json()["found"] is True
+    encoded = [call.args[0] for call in embedder.encode.call_args_list]
+    assert encoded == ["What does gradient descent minimize?"]

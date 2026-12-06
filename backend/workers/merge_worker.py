@@ -21,6 +21,10 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] (MergeWorker) %(message)s",
 )
 logger = logging.getLogger("merge_worker")
+# Encoding a 2-video transcript took 45 s idle, 99 s with a job running.
+CHAT_SEARCH_PREP_TIMEOUT_SECONDS = 300
+# Transcripts are fetched in the job's first stage; Whisper on a long video can take this long.
+CHAT_SEARCH_TRANSCRIPT_WAIT_SECONDS = 900
 settings = get_settings()
 
 
@@ -32,13 +36,50 @@ async def run_merge_job(ctx, job_id: str):
     from ..api.merge import process_merge_job
 
     db = await get_database()
+    # Chat search is prepared while the summary is made: done after it, a user who
+    # opened chat right away still waited 47-71 s with four jobs running.
+    chat_prep = asyncio.create_task(prepare_chat_search_for(job_id))
     try:
         async with job_heartbeat(db["jobs"], job_id):
             await process_merge_job(job_id, is_worker=True)
         logger.info("Worker completed merge job: %s", job_id)
     except Exception as exc:
+        chat_prep.cancel()
         logger.error("Worker failed while processing job %s: %s", job_id, exc, exc_info=True)
         raise exc
+    await chat_prep
+
+
+async def _transcripts_cached(db, job_id: str) -> bool:
+    """Wait until the job's transcripts are stored; False if the job ends first."""
+    deadline = asyncio.get_running_loop().time() + CHAT_SEARCH_TRANSCRIPT_WAIT_SECONDS
+    while asyncio.get_running_loop().time() < deadline:
+        job = await db["jobs"].find_one({"job_id": job_id}, {"video_ids": 1, "status": 1})
+        ids = (job or {}).get("video_ids") or []
+        if ids and await db["transcripts"].count_documents({"video_id": {"$in": ids}}) >= len(set(ids)):
+            return True
+        if (job or {}).get("status") in ("completed", "partial_success", "error", "cancelled"):
+            return False
+        await asyncio.sleep(5)
+    return False
+
+
+async def prepare_chat_search_for(job_id: str):
+    """Encode the job's transcript passages for chat ahead of the first question.
+    Never raises: chat still works without it, the first question encodes them itself."""
+    from ..api.chat import prepare_chat_search
+
+    try:
+        db = await get_database()
+        if not await _transcripts_cached(db, job_id):
+            logger.info("Chat search not prepared for job %s: transcripts were not stored", job_id)
+            return
+        count = await asyncio.wait_for(prepare_chat_search(job_id), CHAT_SEARCH_PREP_TIMEOUT_SECONDS)
+        logger.info("Chat search ready for job %s (%d passages)", job_id, count)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error("Chat search preparation failed for job %s: %s", job_id, exc, exc_info=True)
 
 
 async def startup(ctx):

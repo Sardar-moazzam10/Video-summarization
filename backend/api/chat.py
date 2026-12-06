@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 import numpy as np
 
 from ..core.security import get_current_user
+from ..services.chat_vectors import COLLECTION as CHAT_VECTORS_COLLECTION, passage_vectors
 from ..services.fusion_engine import get_sentence_transformer
 from ..services.highlight_timeline import highlight_position
 from .merge import _get_owned_job
@@ -248,6 +249,29 @@ async def _full_transcript_segments(video_ids: List[str]) -> List[Dict[str, Any]
     return segments
 
 
+async def _stored_passage_vectors(passages: List[Dict[str, Any]]) -> Any:
+    from ..core.config import get_settings
+    from ..core.database import get_database
+    embedder = get_sentence_transformer()
+    db = await get_database()
+    return await passage_vectors(
+        db[CHAT_VECTORS_COLLECTION], get_settings().EMBEDDING_MODEL, passages,
+        lambda texts: embedder.encode(texts, normalize_embeddings=True, show_progress_bar=False),
+    )
+
+
+async def prepare_chat_search(job_id: str) -> int:
+    """Encode and store a completed job's passage vectors, so its first chat question is fast.
+    Returns the number of passages ready."""
+    from ..core.database import get_database
+    db = await get_database()
+    job = await db["jobs"].find_one({"job_id": job_id}, {"video_ids": 1})
+    passages = _passages(await _full_transcript_segments((job or {}).get("video_ids") or []))
+    if passages:
+        await _stored_passage_vectors(passages)
+    return len(passages)
+
+
 def _video_titles(job: Dict[str, Any]) -> Dict[str, str]:
     """video_id -> title from the rights snapshot ({"sources": [{"source_id", "title", "creator"}]})."""
     titles: Dict[str, str] = {}
@@ -350,6 +374,7 @@ async def ask_job_question(
     # else in the video were wrongly refused. Clips are the fallback.
     video_ids = job.get("video_ids", [])
     segments_to_search = _passages(await _full_transcript_segments(video_ids))
+    full_transcript = bool(segments_to_search)
     if not segments_to_search:
         segments_to_search = _highlight_segments(job, video_ids)
 
@@ -372,6 +397,9 @@ async def ask_job_question(
     cached = _JOB_EMBEDDINGS_CACHE.get(job_id)
     if cached and cached.get("count") == len(segments_to_search):
         seg_vectors = cached["vectors"]
+    elif full_transcript:
+        seg_vectors = await _stored_passage_vectors(segments_to_search)
+        _cache_embeddings(job_id, len(segments_to_search), seg_vectors)
     else:
         seg_vectors = await _encode([s["text"] for s in segments_to_search])
         _cache_embeddings(job_id, len(segments_to_search), seg_vectors)
