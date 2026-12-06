@@ -1,6 +1,6 @@
 import React from 'react';
 import { LEAVE_PAGE_NOTE } from '../../utils/activeJob.js';
-import { PROGRESS_STEPS } from '../../utils/progressState.js';
+import { PROGRESS_STEPS, typicalWaitText } from '../../utils/progressState.js';
 import './generation-progress.css';
 
 const R = 62;
@@ -11,7 +11,7 @@ const CIRC = 2 * Math.PI * R;
  * (-1 while the job is still waiting to start); `message` is the backend's own detail line.
  */
 export default function GenerationProgress({
-  percent, stepIndex, queued, message, topic, onBack,
+  percent, stepIndex, queued, message, topic, onBack, typicalSecondsRange,
   title = 'Creating your summary', backLabel = 'Back to search',
 }) {
   const current = PROGRESS_STEPS[stepIndex];
@@ -52,6 +52,7 @@ export default function GenerationProgress({
             <h2>{headline}</h2>
             {/* While a step runs, the list beside this already names it; only a wait needs explaining. */}
             {waiting && <p>{queued ? 'Another summary is finishing first. Yours starts automatically.' : message}</p>}
+            {typicalWaitText(typicalSecondsRange) && <p className="vf-gen-eta">{typicalWaitText(typicalSecondsRange)}</p>}
           </div>
         </div>
 

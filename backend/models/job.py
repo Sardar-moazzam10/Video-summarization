@@ -264,6 +264,7 @@ class MergeJob(BaseModel):
     active_source: Optional[str] = None
     elapsed_seconds: Optional[float] = None
     job_started_at: Optional[datetime] = None
+    typical_seconds_range: Optional[List[int]] = None
 
     checkpoint: str = "created"
     worker_heartbeat_at: Optional[datetime] = None
@@ -286,6 +287,8 @@ class MergeJobResponse(BaseModel):
     progress_percent: int
     stage_message: str
     estimated_seconds: Optional[int] = None
+    # [usual shortest, usual longest] seconds for jobs of this length; None until enough have finished.
+    typical_seconds_range: Optional[List[int]] = None
     error: Optional[str] = None
     warning: Optional[str] = None
     summary_scope: Optional[Literal["overall", "keyword"]] = None

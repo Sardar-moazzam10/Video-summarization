@@ -38,6 +38,7 @@ const MergedPodcastPlayer = () => {
   const navigate = useNavigate();
   const [status, setStatus] = useState('pending');
   const [stage, setStage] = useState('Initializing...');
+  const [typicalSecondsRange, setTypicalSecondsRange] = useState(null);
   // A reload or a visit from another page starts from the last progress seen
   // of this job, not from 0, until the server answers.
   const [remembered] = useState(() => {
@@ -182,6 +183,7 @@ const MergedPodcastPlayer = () => {
       }
       setStatus(currentStatus);
       setStage(statusData.stage_message || 'Processing...');
+      setTypicalSecondsRange(statusData.typical_seconds_range || null);
       setVisitedStages((prev) => nextVisitedStages(prev, currentStatus));
       setStepIndex((prev) => Math.max(prev, progressStepIndex(currentStatus)));
       setProgressPercent((prev) => monotonicPercent(prev, statusData.progress_percent || 0));
@@ -500,6 +502,7 @@ const MergedPodcastPlayer = () => {
             message={stage}
             topic={jobQuery}
             onBack={handleBack}
+            typicalSecondsRange={typicalSecondsRange}
           />
         )}
 

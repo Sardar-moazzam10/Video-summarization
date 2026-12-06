@@ -21,6 +21,7 @@
 .vf-gen-status { min-width: 0; max-width: 100%; }
 .vf-gen-status h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .vf-gen-status p { margin: 8px 0 0; min-height: 2.9em; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, 0.6); overflow-wrap: anywhere; }
+.vf-gen-status p.vf-gen-eta { min-height: 0; color: rgba(255, 255, 255, 0.45); }
 
 .vf-gen-steps { list-style: none; padding: 14px; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
 .vf-gen-step { display: flex; align-items: center; gap: 14px; padding: 14px 12px; border-radius: 14px; color: rgba(255, 255, 255, 0.45); transition: background 0.25s, color 0.25s; }

@@ -32,3 +32,13 @@ test('tells the user they can leave, since the job keeps running without the pag
   expect(screen.getByText(/You can leave this page/)).toBeInTheDocument();
   expect(screen.queryByText(/Keep this tab open/)).toBeNull();
 });
+
+test('the usual wait for this length is shown once the backend knows it', () => {
+  render(<GenerationProgress percent={40} stepIndex={1} message="" onBack={() => {}} typicalSecondsRange={[523, 640]} />);
+  expect(screen.getByText('Usually takes 9–11 min')).toBeInTheDocument();
+});
+
+test('no wait is shown before enough summaries of this length have finished', () => {
+  render(<GenerationProgress percent={40} stepIndex={1} message="" onBack={() => {}} typicalSecondsRange={null} />);
+  expect(screen.queryByText(/Usually takes/)).not.toBeInTheDocument();
+});

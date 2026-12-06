@@ -126,3 +126,14 @@ export function progressStepIndex(status) {
   if (TERMINAL_STATUSES.includes(status)) return PROGRESS_STEPS.length - 1;
   return PROGRESS_STEPS.findIndex((step) => step.statuses.includes(status));
 }
+
+/**
+ * "Usually takes 9–11 min" from the backend's [shortest, longest] usual seconds
+ * for jobs of this length; '' when it has too few finished jobs to say.
+ */
+export function typicalWaitText(range) {
+  if (!Array.isArray(range) || range.length !== 2) return '';
+  const low = Math.max(1, Math.round(range[0] / 60));
+  const high = Math.max(low, Math.round(range[1] / 60));
+  return low === high ? `Usually takes about ${low} min` : `Usually takes ${low}–${high} min`;
+}

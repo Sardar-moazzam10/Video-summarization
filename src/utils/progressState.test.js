@@ -2,7 +2,7 @@
  * Unit & regression tests for video-first pipeline state machine.
  */
 
-import { getStepStatus, monotonicPercent, nextVisitedStages, PIPELINE_STAGES, TERMINAL_STATUSES } from './progressState.js';
+import { getStepStatus, monotonicPercent, nextVisitedStages, PIPELINE_STAGES, TERMINAL_STATUSES, typicalWaitText } from './progressState.js';
 
 const VIDEO_FIRST_SEQUENCE = [
   'transcribing',
@@ -152,5 +152,19 @@ describe('progressStepIndex', () => {
     ['pending', 'queued', 'error', 'cancelled', undefined].forEach((status) => {
       expect(progressStepIndex(status)).toBe(-1);
     });
+  });
+});
+
+describe('typicalWaitText', () => {
+  // Before, the only estimate was a fixed 90 s for one video; 30-min jobs took 7-11 min.
+  it('shows the usual range in minutes', () => {
+    expect(typicalWaitText([523, 640])).toBe('Usually takes 9–11 min');
+  });
+  it('collapses an equal range', () => {
+    expect(typicalWaitText([30, 70])).toBe('Usually takes about 1 min');
+  });
+  it('says nothing without enough past jobs', () => {
+    expect(typicalWaitText(null)).toBe('');
+    expect(typicalWaitText(undefined)).toBe('');
   });
 });

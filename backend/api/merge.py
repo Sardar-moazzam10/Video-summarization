@@ -734,6 +734,12 @@ async def create_merge_job(
     )
 
     jobs_collection = await get_jobs_collection()
+    from ..services.job_eta import typical_seconds_range
+    try:
+        job.typical_seconds_range = await asyncio.wait_for(
+            typical_seconds_range(jobs_collection, request.target_duration_minutes), timeout=3.0)
+    except Exception as exc:
+        logger.warning("Could not read past job times for the wait estimate: %s", exc)
     user_id = current_user["sub"]
     fingerprint = _request_fingerprint(user_id, canonical_video_ids, request, intent, reel_seconds)
 
@@ -802,8 +808,9 @@ async def create_merge_job(
     if not enqueued:
         background_tasks.add_task(_run_in_process, job.job_id)
 
-    # Estimate time (rough: 30s per video + 60s for fusion)
-    estimated_seconds = len(canonical_video_ids) * 30 + 60
+    # The middle of the usual range; None until enough jobs of this length have finished.
+    typical = job.typical_seconds_range
+    estimated_seconds = round(sum(typical) / 2) if typical else None
 
     output_state = _output_state_payload(job)
     return MergeJobResponse(
@@ -812,6 +819,7 @@ async def create_merge_job(
         progress_percent=job.progress_percent,
         stage_message=stage_text(job.status, job.stage_message),
         estimated_seconds=estimated_seconds,
+        typical_seconds_range=job.typical_seconds_range,
         summary_scope=job.summary_scope,
         source_scope=job.source_scope,
         discovery_query=job.discovery_query,
@@ -921,6 +929,7 @@ async def get_job_status(
             stage_timings_seconds=job.stage_timings_seconds,
             active_source=job.active_source,
             elapsed_seconds=job.elapsed_seconds,
+            typical_seconds_range=job.typical_seconds_range,
             transcript_preflight=job.transcript_preflight,
             origin=getattr(job, "origin", None),
             has_video_ready=bool(getattr(job, "video_path", None)),
@@ -945,6 +954,7 @@ async def get_job_status(
         stage_timings_seconds=job_data.get("stage_timings_seconds", {}),
         active_source=job_data.get("active_source"),
         elapsed_seconds=job_data.get("elapsed_seconds"),
+        typical_seconds_range=job_data.get("typical_seconds_range"),
         transcript_preflight=job_data.get("transcript_preflight"),
         origin=job_data.get("origin"),
         has_video_ready=bool(job_data.get("video_path")),
@@ -2507,6 +2517,11 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
             stage_name: Optional[str] = None,
             stage_duration: Optional[float] = None,
         ):
+            # Stages and the summarizer's chunk callback report fixed percentages
+            # that can land below the last one (chunks reach 91, "summary ready"
+            # is 90); every screen polls this value, so it only moves forward.
+            if isinstance(job.progress_percent, (int, float)):
+                progress = max(progress, int(job.progress_percent))
             job.status = status
             job.progress_percent = progress
             job.stage_message = message
