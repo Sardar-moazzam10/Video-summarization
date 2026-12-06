@@ -70,3 +70,16 @@ test('without a video the chip falls back to the length asked for', () => {
   renderResult({ target_duration_minutes: 10, video_duration_seconds: 0, highlight_segments: [] });
   expect(screen.getByText('10 min summary')).toBeInTheDocument();
 });
+
+// Seen on 84d1afbe at 390px: the job status said completed before /result
+// answered, so for ~0.2 s a finished job with a video offered to make one again
+// (a click would start a second job).
+test('no "Generate Video Highlights" while the result is still loading', () => {
+  renderResult(null);
+  expect(screen.queryByText('Generate Video Highlights')).not.toBeInTheDocument();
+});
+
+test('"Generate Video Highlights" is offered for a loaded result without a video', () => {
+  renderResult({ highlight_segments: [] });
+  expect(screen.getByText('Generate Video Highlights')).toBeInTheDocument();
+});

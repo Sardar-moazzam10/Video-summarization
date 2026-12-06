@@ -437,8 +437,9 @@ export default function ResultLayout({
       )}
 
       {/* Only offered when this job has no video yet: with one, the button would just
-          re-do work the page is already showing. */}
-      {!videoUrl && (
+          re-do work the page is already showing. Until the result has loaded the
+          page cannot know, and a click there starts a second job. */}
+      {resultData && !videoUrl && (
         <div className="rv-foot">
           <button
             type="button"
