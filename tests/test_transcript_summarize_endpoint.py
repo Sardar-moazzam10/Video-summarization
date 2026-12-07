@@ -52,22 +52,45 @@ async def test_summarize_text_works_without_redis():
         mock_service.summarize.assert_called_once()
 
 
-def test_transcript_service_does_not_call_get_summarizer():
-    """Verify TranscriptService.summarize() does not call dead T5 get_summarizer."""
+def test_quick_summary_is_the_speakers_own_sentences_from_the_whole_text():
+    """No model rewrites it (the old one invented a 'last class of the MIT
+    OpenCourseWare course'), and the end of a long transcript counts too."""
+    import numpy as np
     from backend.services.transcript_service import TranscriptService
 
-    db = MagicMock()
-    service = TranscriptService(db)
+    class TopicEmbedder:
+        def encode(self, texts, **kwargs):
+            return np.array([[1.0 if w in t.lower() else 0.0 for w in ("monkey", "panic", "deadline")] + [0.1] for t in texts])
 
-    with patch("backend.services.transcript_service.get_summarizer") as mock_get_sum, \
-         patch("backend.services.summarization_service._get_pipeline") as mock_pipeline:
+    filler = " ".join(f"Number {i} is a plain sentence about nothing much at all." for i in range(400))
+    text = filler + " The panic monster wakes up when a deadline gets close. The monkey takes the wheel and plays games."
+    service = TranscriptService(MagicMock())
+    with patch("backend.services.summarization_service._get_pipeline", side_effect=AssertionError("model called")),          patch("backend.services.fusion_engine.get_sentence_transformer", return_value=TopicEmbedder()):
+        out = service.summarize(text, max_length=60)
+    from backend.services.summarization_policy import split_sentences
+    assert out and all(sentence in text for sentence in split_sentences(out))
+    assert len(out.split()) <= 45 * 1.15
 
-        mock_summarizer_callable = MagicMock(return_value=[{"summary_text": "BART summary"}])
-        mock_pipeline.return_value = mock_summarizer_callable
 
-        text = "word " * 150
-        result = service.summarize(text)
+def test_unpunctuated_text_gives_a_marked_excerpt_not_the_whole_transcript():
+    from backend.services.transcript_service import TranscriptService
+    text = " ".join(["so we went down to the river and talked about the plan"] * 60)
+    with patch("backend.services.fusion_engine.get_sentence_transformer", return_value=None):
+        out = TranscriptService(MagicMock()).summarize(text, max_length=60)
+    assert out.endswith("…") and len(out.split()) == 45
 
-        assert result == "BART summary"
-        mock_get_sum.assert_not_called()
-        mock_pipeline.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_with_a_video_id_the_stored_timed_captions_are_used():
+    """Auto-captions without punctuation: sentences are rebuilt from caption timing."""
+    lines = [{"text": f"part {i} of what was said", "start": i * 2.0 + (3.0 if i % 4 == 0 else 0.0), "duration": 1.5}
+             for i in range(12)]
+    service = MagicMock()
+    service.transcripts.find_one = AsyncMock(return_value={"transcript": lines})
+    service.summarize.side_effect = lambda text, **kw: text
+    req = SummarizeRequest(text="ignored when the stored captions exist", videoId="abc123def45")
+    with patch("backend.api.transcript.get_transcript_service", AsyncMock(return_value=service)),          patch("backend.api.transcript.get_redis_pool", AsyncMock(return_value=None)):
+        res = await summarize_text(req, _user={"sub": "u"})
+    sent = service.summarize.call_args.args[0]
+    assert "ignored" not in sent and "part 0 of what was said" in sent
+    assert res["summary"]

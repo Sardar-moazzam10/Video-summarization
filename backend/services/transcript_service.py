@@ -311,6 +311,11 @@ def _whisper_model_name() -> str:
         return "base"
 
 
+# A quick summary is roughly max_length tokens of English: about 0.75 words each.
+WORDS_PER_TOKEN = 0.75
+QUICK_SUMMARY_MIN_WORDS = 40
+
+
 def extract_video_id(video_id_or_url: str) -> str:
     """
     Extract YouTube video ID from a URL or return as-is if already an ID.
@@ -1502,28 +1507,21 @@ class TranscriptService:
         return {r["video_id"]: r for r in results}
 
     def summarize(self, text: str, max_length: int = 150, min_length: int = 40) -> str:
-        """Summarize text using preloaded BART pipeline."""
-        if not text or len(text) < 100:
+        """The speaker's own sentences that best cover the whole text, about
+        `max_length` tokens long. Picked, never reworded, so nothing unsaid can
+        appear. `min_length` is kept for the request format and not used."""
+        text = " ".join((text or "").split())
+        if len(text) < 100:
             return text
+        from .fusion_engine import get_sentence_transformer
+        from .summarization_policy import COMPRESSION_TOLERANCE, select_sentences
 
-        text = " ".join(text.split())[:4000]
-
-        try:
-            from .summarization_service import _get_pipeline
-            summarizer = _get_pipeline()
-            result = summarizer(
-                text,
-                max_length=max_length,
-                min_length=min_length,
-                do_sample=False,
-            )
-            return result[0]["summary_text"]
-        except Exception as e:
-            # Degrade to a truncated excerpt rather than failing the request —
-            # but name the exception type, since a silent fallback here is what
-            # masked the pipeline("summarization") failure for so long.
-            print(f"[ERROR] Summarization failed ({type(e).__name__}): {e}")
-            return text[:500] + "..."
+        target = max(QUICK_SUMMARY_MIN_WORDS, round(max_length * WORDS_PER_TOKEN))
+        summary = select_sentences(text, target, get_sentence_transformer())
+        if len(summary.split()) > target * COMPRESSION_TOLERANCE:
+            # No sentence ends to pick from (unpunctuated captions): the opening, marked as cut.
+            summary = " ".join(summary.split()[:target]) + "…"
+        return summary
 
 
 # =====================================================

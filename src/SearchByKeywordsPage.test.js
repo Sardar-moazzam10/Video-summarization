@@ -51,4 +51,12 @@ describe('fetchVideoSummary', () => {
     spy = jest.spyOn(api, 'authenticatedFetch').mockResolvedValue(reply(200, { summary: 'It is about creativity.' }));
     await expect(fetchVideoSummary('words')).resolves.toBe('It is about creativity.');
   });
+
+  // Auto-captions often have no punctuation; with the id the server rebuilds
+  // sentences from the stored caption timing.
+  test('the video id is sent with the text', async () => {
+    spy = jest.spyOn(api, 'authenticatedFetch').mockResolvedValue(reply(200, { summary: 'S.' }));
+    await fetchVideoSummary('words', undefined, 'abc123def45');
+    expect(JSON.parse(spy.mock.calls[0][1].body)).toEqual({ text: 'words', videoId: 'abc123def45' });
+  });
 });

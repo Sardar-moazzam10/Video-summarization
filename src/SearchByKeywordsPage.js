@@ -23,13 +23,14 @@ const getVideoId = (video) =>
  * A short summary of one video's transcript. Throws on failure, so a failure is
  * never kept as if it were the summary; resolves to null when aborted.
  */
-export const fetchVideoSummary = async (transcriptText, signal) => {
+export const fetchVideoSummary = async (transcriptText, signal, videoId) => {
   let response;
   try {
     response = await authenticatedFetch(`${API_BASE_URL}/api/v1/transcript/summarize`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: transcriptText }),
+      // With the id the server rebuilds sentences from the timed captions.
+      body: JSON.stringify({ text: transcriptText, videoId }),
       signal,
     });
   } catch (err) {
@@ -331,7 +332,7 @@ const SearchByKeywordsPage = () => {
         transcriptText = transcript.map((e) => e.text).join(' ');
       }
       
-      const summary = await fetchVideoSummary(transcriptText, abortController.signal);
+      const summary = await fetchVideoSummary(transcriptText, abortController.signal, videoId);
       if (summary === null) return; // aborted
       
       setResults((prev) => {

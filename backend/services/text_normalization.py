@@ -179,7 +179,7 @@ def sanitize_summary_text(text: str) -> str:
     # 4. Collapse multi-spaces
     cleaned = re.sub(r"[ \t]+", " ", cleaned).strip()
     # 5. Ensure complete sentence termination (do not leave trailing incomplete fragment)
-    if cleaned and cleaned[-1] not in ".!?":
+    if cleaned and cleaned[-1] not in ".!?…":
         last_punct = max(cleaned.rfind("."), cleaned.rfind("!"), cleaned.rfind("?"))
         if last_punct > 0:
             cleaned = cleaned[:last_punct + 1].strip()
