@@ -3673,8 +3673,6 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                     job.style,
                     embedder=enrichment_embedder,
                     timings=phase3_timings,
-                    # ~16 words per sentence; never below the historical cap of 8.
-                    narrative_sentence_limit=max(8, round(target_words / 16)),
                 )
                 if content_type == "narrative" and rich_output.summary:
                     summary_text = rich_output.summary

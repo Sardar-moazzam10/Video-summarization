@@ -437,39 +437,16 @@ def test_title_case_keeps_contractions_intact(raw, expected):
     assert title_case(raw) == expected
 
 
-# ---- summary length: narrative cap must scale with the requested duration --
+# ---- summary length: a narrative summary keeps the sentences it was given --
 
-from backend.services.content_intelligence import refine_narrative_summary  # noqa: E402
-
-_LONG_NARRATIVE = " ".join(
-    f"The researcher discovered that student number {i} started the thesis late and explained the delay to everyone."
-    for i in range(40)
-)
-
-
-def test_narrative_cap_defaults_to_eight_sentences():
-    assert refine_narrative_summary(_LONG_NARRATIVE).count(".") == 8
-
-
-@pytest.mark.parametrize("target_words, expected_sentences", [(150, 9), (450, 28), (600, 38)])
-def test_narrative_cap_grows_with_target_length(target_words, expected_sentences):
-    limit = max(8, round(target_words / 16))
-    assert limit == expected_sentences
-    assert refine_narrative_summary(_LONG_NARRATIVE, limit=limit).count(".") == min(limit, 40)
-
-
-def test_narrative_filter_that_would_drop_most_of_the_summary_keeps_the_full_text():
-    qualifying = [f"The researcher discovered that student number {i} started the thesis late and explained the delay." for i in range(6)]
-    filler = [f"I think this idea about connection and courage number {i} matters a great deal to all of us." for i in range(18)]
-    text = " ".join(qualifying + filler)
-    assert refine_narrative_summary(text, limit=40) == text  # only ~25% would survive
-
-
-def test_narrative_filter_still_trims_when_most_of_the_text_qualifies():
-    qualifying = [f"The researcher discovered that student number {i} started the thesis late and explained the delay." for i in range(20)]
-    filler = [f"I think this idea about connection and courage number {i} matters a great deal to all of us." for i in range(2)]
-    out = refine_narrative_summary(" ".join(qualifying + filler), limit=40)
-    assert "I think this idea" not in out and out.count(".") == 20
+def test_a_narrative_summary_is_not_cut_after_it_is_written():
+    # Job 41ad65b3: a first-person talk picked at 165 words was cut to 105 by a
+    # filter written for the old rewriting model, which scored "I" down.
+    from backend.services.content_intelligence import ContentPlan, enrich_summary
+    text = " ".join(f"I started my thesis number {i} late and I explained the delay to everyone." for i in range(30))
+    plan = ContentPlan(content_type="narrative", confidence=0.6, blocks=[])
+    out, _topics = enrich_summary(text, plan, "brief")
+    assert out.summary == text
 
 
 from backend.services.content_intelligence import chapter_label  # noqa: E402

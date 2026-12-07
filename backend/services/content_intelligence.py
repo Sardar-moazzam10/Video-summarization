@@ -47,16 +47,6 @@ _BAD_TOPIC = re.compile(
     r"look|okay|yes|no|hey|hello)\b",
     re.I,
 )
-_EVENT_PREDICATE = re.compile(
-    r"\b(?:arriv(?:e|es|ed)|ask(?:s|ed)?|begin(?:s)?|call(?:s|ed)?|"
-    r"detain(?:s|ed)?|discover(?:s|ed)?|explain(?:s|ed)?|find(?:s)?|"
-    r"introduc(?:e|es|ed)|learn(?:s|ed)?|leave(?:s)?|meet(?:s)?|"
-    r"refus(?:e|es|ed)|return(?:s|ed)?|say(?:s|said)|start(?:s|ed)?|"
-    r"tell(?:s|ing|told)?|want(?:s|ed)?|work(?:s|ed|ing)?|write(?:s|wrote)|"
-    r"appear(?:s|ed)?|encourag(?:e|es|ed))\b",
-    re.I,
-)
-_FIRST_PERSON = re.compile(r"(?:^|[\s\"“])(?:I|I'm|I've|I'll|I'd|my|me)\b")
 
 
 @dataclass
@@ -274,45 +264,6 @@ def build_content_plan(
 def _split_sentences(text: str) -> List[str]:
     return [sentence.strip() for sentence in _SENTENCE_SPLIT.split(text.strip())
             if len(_words(sentence)) >= 5]
-
-
-_NARRATIVE_MIN_KEPT_FRACTION = 0.6
-
-
-def refine_narrative_summary(text: str, limit: int = 8) -> str:
-    """Keep complete, source-attested event statements from BART output.
-
-    This is deliberately extractive. It removes dialogue snippets from the
-    narrative presentation but never paraphrases or invents connective prose.
-    """
-    sentences = _split_sentences(text)
-    candidates = []
-    for index, sentence in enumerate(sentences):
-        words = _words(sentence)
-        if len(words) < 6 or sentence[-1:] not in ".!?":
-            continue
-        if _INCOMPLETE_END.search(sentence) or re.search(r"\b(?:Mr|Mrs|Ms|Dr|Prof)\.\s*$", sentence):
-            continue
-        event_hits = len(_EVENT_PREDICATE.findall(sentence))
-        if not event_hits:
-            continue
-        first_person = len(_FIRST_PERSON.findall(sentence))
-        quote_marks = sum(sentence.count(mark) for mark in ('"', "“", "”"))
-        score = event_hits + 0.15 * min(len(words), 30) - 1.25 * first_person - 0.4 * quote_marks
-        if score > 0.5:
-            candidates.append((index, sentence, score))
-    if len(candidates) < 3:
-        return text
-    # The event filter is meant to trim dialogue, not to discard most of the summary:
-    # when it would, the requested length is not honoured (a 25-minute request came
-    # back as ~90 of 432 words), so show the full, already grounded BART text.
-    kept_words = sum(len(_words(sentence)) for _i, sentence, _s in candidates)
-    if kept_words < _NARRATIVE_MIN_KEPT_FRACTION * max(1, len(_words(text))):
-        return text
-    if len(candidates) > limit:
-        ranked = sorted(candidates, key=lambda item: (-item[2], item[0]))[:limit]
-        candidates = sorted(ranked, key=lambda item: item[0])
-    return " ".join(sentence for _index, sentence, _score in candidates)
 
 
 def _narrative_chapters(sentences: Sequence[str]) -> List[Dict[str, Any]]:
@@ -564,19 +515,13 @@ def enrich_summary(
     style: str,
     embedder=None,
     timings: Optional[Dict[str, float]] = None,
-    narrative_sentence_limit: int = 8,
 ):
-    """Build global extractive TLDR, takeaways/events, chapters, and topics.
-
-    narrative_sentence_limit bounds how many sentences a narrative summary keeps; it
-    must scale with the requested length or every duration collapses to ~8 sentences."""
+    """Build global extractive TLDR, takeaways/events, chapters, and topics."""
     from ..models.job import RichOutput
 
     timings = timings if timings is not None else {}
     total_started = perf_counter()
     summary_text = sanitize_summary_text(summary_text)
-    if plan and plan.content_type == "narrative":
-        summary_text = refine_narrative_summary(summary_text, limit=narrative_sentence_limit)
     sentences = _split_sentences(summary_text)
     if not sentences:
         return RichOutput(summary=summary_text, style_applied=style), []

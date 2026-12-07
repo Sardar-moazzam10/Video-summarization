@@ -126,3 +126,10 @@ def test_stuttered_words_are_said_once():
     assert sanitize_summary_text(text) == (
         "This is an aquarium in natural stone. The house had already been before. "
         "It is made of P P U foam. She had had enough. The plan worked.")
+
+
+def test_stage_directions_never_reach_a_summary():
+    # New summaries of TED talks printed "(Laughter)" and on-screen text "[Nope!]".
+    from backend.services.text_normalization import sanitize_summary_text
+    assert sanitize_summary_text("It works. (Laughter) [Nope!] Then she did (Applause) well.") == \
+        "It works. Then she did well."

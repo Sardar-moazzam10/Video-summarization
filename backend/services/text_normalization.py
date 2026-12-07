@@ -7,6 +7,8 @@ NON_SPEECH_CUE = re.compile(
 _NOISE_TOKEN = NON_SPEECH_CUE
 # Captioners mark a change of speaker with ">>"; it is not speech.
 SPEAKER_CHANGE = re.compile(r"\s*>>+\s*")
+# Stage directions in published transcripts: "(Laughter)", "[Nope!]" (on-screen text). Never speech.
+STAGE_CUE = re.compile(r"\s*(?:\[[^\]]{0,120}\]|\((?:laughter|applause|music|laughs|cheering|inaudible|noise|silence)\))", re.IGNORECASE)
 SPOKEN_REPEAT = re.compile(r"\b(?!had\b)([A-Za-z'’]{2,}|a)(?:\s+\1\b)+", re.IGNORECASE)
 _PUNCT_ONLY = re.compile(r"^[\W_]+$", re.UNICODE)
 
@@ -132,13 +134,17 @@ _DANGLING_LAST_WORD = re.compile(r"\b(?:the|a|an|and|but|or|nor|because|than|who
 _DANGLING_POSSESSIVE = re.compile(
     r"\b(?:but|and|or|while|whereas)\s+(?:the|a|an|my|your|his|her|their|our|its)\s+[\w-]+['’]s\W*$", re.I)
 _ONLY_A_SUBORDINATE_CLAUSE = re.compile(r"^(?:if|because|although|though|unless|whereas|while|when|since)\b[^,;:]*$", re.I)
-_ABBREVIATION_END = re.compile(r"\b(?:e\.g|i\.e|etc|vs|dr|mr|mrs|ms|st|prof|jr|sr|u\.s|no)\.$", re.I)
+_ABBREVIATION_END = re.compile(r"\b(?:e\.g|i\.e|etc|vs|dr|mr|mrs|ms|st|prof|jr|sr|u\.s)\.$", re.I)
+# "No. 5" is a number; "No. So this is what I learned." is two sentences.
+_NUMBER_ABBREVIATION_END = re.compile(r"\bno\.$", re.I)
 
 
 def _summary_sentences(text: str) -> list:
     sentences = []
-    for piece in re.split(r"(?<=[.!?])\s+", text):
-        if sentences and _ABBREVIATION_END.search(sentences[-1]):
+    # Also after a closing quote: '...strategies." Thank you.' is two sentences.
+    for piece in re.split(r"(?<=[.!?])\s+|(?<=[.!?][\"”’'])\s+", text):
+        if sentences and (_ABBREVIATION_END.search(sentences[-1])
+                          or (_NUMBER_ABBREVIATION_END.search(sentences[-1]) and piece[:1].isdigit())):
             sentences[-1] += " " + piece
         elif piece:
             sentences.append(piece)
@@ -163,7 +169,7 @@ def sanitize_summary_text(text: str) -> str:
     if not text or not str(text).strip():
         return ""
     # 1. Clean spacing before punctuation marks (e.g. "output ." -> "output.")
-    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", SPEAKER_CHANGE.sub(" ", str(text)))
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", SPEAKER_CHANGE.sub(" ", STAGE_CUE.sub("", str(text))))
     # 2. Fix multiple redundant periods (e.g. ".. " -> ". ")
     cleaned = re.sub(r"\.{2,}", ".", cleaned)
     # 3. A word said again straight away is a stutter: "aquarium aquarium aquarium",

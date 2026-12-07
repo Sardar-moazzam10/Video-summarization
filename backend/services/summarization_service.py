@@ -12,6 +12,7 @@ Pipeline:
   5. Return final text matching the duration profile's target_words
 """
 
+import logging
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,6 +22,8 @@ from .grounding_check import (
     check_grounding, drop_sentences_with_unsupported_names, replace_contradicted_sentences,
     strip_unsupported_attributions,
 )
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
@@ -315,6 +318,7 @@ class SummarizationService:
             clean_text as _policy_clean,
             decide as _policy_decide,
             deduplicate_sentences as _policy_dedup,
+            select_sentences as _policy_select,
         )
 
         if not text or not text.strip():
@@ -326,28 +330,21 @@ class SummarizationService:
         )
         print(f"[Summarizer] Policy: {decision.action.upper()} — {decision.reason}")
 
-        config = get_summarization_config(profile)
-
-        # Scaffolding is removed on every path: it is never wanted in the output,
-        # and feeding it to BART only spends input tokens on filler.
+        # Scaffolding is removed on every path: it is never wanted in the output.
         text = "\n\n".join(_policy_clean(p) for p in text.split("\n\n") if p.strip())
 
+        # The output is the speaker's own sentences: summarization_policy.select_sentences
+        # explains why the rewriting model no longer writes the summary.
         if decision.action == "compress":
-            result = self._recursive_summarize(text, target_words, config, depth=0, progress_callback=progress_callback)
-            # Chunks are summarized separately and joined, so two chunks can
-            # restate the same point.
-            result = _policy_dedup(result, embedder=embedder)
-
+            result = _policy_select(text, target_words, embedder=embedder)
+            if progress_callback:
+                try:
+                    progress_callback(1, 1)
+                except Exception as exc:
+                    logger.warning("Summary progress update failed: %s", exc)
         elif decision.action == "rewrite":
-            # Short enough to keep, but reads like machine-glued fragments.
-            # Drop restatements first, then run BART at roughly the input length
-            # so it smooths phrasing instead of compressing away content.
-            deduped = _policy_dedup(text, embedder=embedder)
-            dropped = len(text.split()) - len(deduped.split())
-            if dropped > 0:
-                print(f"[Summarizer] Rewrite: removed {dropped} words of restatement")
-            result = self._smooth(deduped, config, progress_callback=progress_callback)
-
+            # Machine-glued text: drop restatements; the sentences stay as said.
+            result = _policy_dedup(text, embedder=embedder)
         else:  # "clean" or "pass"
             result = text
 

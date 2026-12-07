@@ -4,7 +4,6 @@ from backend.services.content_intelligence import (
     build_content_plan,
     detect_content_type,
     enrich_summary,
-    refine_narrative_summary,
 )
 
 
@@ -117,22 +116,6 @@ def test_provenance_metadata_never_enters_bart_text():
         "text": "The manager asks everyone to return to work.",
     }], "narrative")
     assert "abc123XYZ" not in plan.bart_input
-
-
-def test_narrative_refinement_keeps_events_not_arbitrary_dialogue():
-    text = (
-        "I have no time to write more. "
-        "Anna writes about her life in England. "
-        "Why are you late? "
-        "The inspector arrives to check the evening classes. "
-        "No. "
-        "Mr Brown explains his teaching methods to the inspector."
-    )
-    refined = refine_narrative_summary(text)
-    assert "Anna writes" in refined
-    assert "inspector arrives" in refined
-    assert "Mr Brown explains" in refined
-    assert "I have no time" not in refined
 
 
 def test_global_tldr_is_not_forced_to_first_two_sentences():

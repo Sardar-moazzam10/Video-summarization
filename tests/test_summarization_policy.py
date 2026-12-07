@@ -214,22 +214,20 @@ class TestDeduplicate:
 class TestServiceIntegration:
     def test_hierarchical_summarize_no_longer_bypasses(self, embedder, monkeypatch):
         """
-        End-to-end through SummarizationService, with BART stubbed out.
-
-        The stub records whether the model was invoked at all — the point of the
-        fix is that raw fused text no longer skips every transform.
+        End-to-end through SummarizationService: raw fused text no longer skips
+        every transform, and the rewrite path keeps the speaker's sentences
+        instead of asking the model to reword them.
         """
         from backend.services import summarization_service as svc
         from backend.services.duration_profiles import get_profile
 
         service = svc.SummarizationService()
-        calls = []
 
-        def fake_smooth(text, config, progress_callback=None):
-            calls.append(text)
-            return text
+        def no_model(*args, **kwargs):
+            raise AssertionError("the rewriting model was called")
 
-        monkeypatch.setattr(service, "_smooth", fake_smooth)
+        monkeypatch.setattr(service, "_smooth", no_model)
+        monkeypatch.setattr(service, "_summarize_chunk", no_model)
 
         raw = fused_narrative(paragraphs=60)
         out, decision = service.summarize_with_policy(
@@ -237,7 +235,6 @@ class TestServiceIntegration:
         )
 
         assert decision["action"] == "rewrite"
-        assert calls, "the rewrite path never ran"
         for connective in ("Additionally,", "Furthermore,", "Moreover,"):
             assert connective not in out, f"{connective} survived into the output"
         assert len(out.split()) > 100, "rewrite destroyed the content"
@@ -286,11 +283,64 @@ class TestRestatementsInCompressedSummaries:
         from backend.services.duration_profiles import get_profile
 
         service = svc.SummarizationService()
-        monkeypatch.setattr(service, "_recursive_summarize", lambda *a, **k: KEYWORD_SUMMARY)
-        source = " ".join(["procrastination talk words"] * 200)
         out, decision = service.summarize_with_policy(
-            source, target_words=50, profile=get_profile(1), embedder=_PairEmbedder()
+            KEYWORD_SUMMARY, target_words=50, profile=get_profile(1), embedder=_PairEmbedder()
         )
         assert decision["action"] == "compress"
         assert out.count("Instant Gratification Monkey") == 1
         assert out.count("decided to write") == 1
+
+
+class _TopicEmbedder:
+    """Vectors by topic word, so 'similar' means 'same topic'."""
+    TOPICS = ("monkey", "panic", "thesis", "weather")
+
+    def encode(self, sentences, **kwargs):
+        import numpy as np
+        return np.array([[1.0 if t in s.lower() else 0.0 for t in self.TOPICS] + [0.1] for s in sentences])
+
+
+def test_extractive_summary_is_only_sentences_from_the_text_in_their_order():
+    from backend.services.summarization_policy import select_sentences
+    text = ("The monkey takes the wheel every single time. The panic monster wakes up near a deadline. "
+            "My thesis was ninety pages written in three days. The monkey only cares about easy and fun. "
+            "The weather was nice that week in Boston.")
+    out = select_sentences(text, target_words=20, embedder=_TopicEmbedder())
+    sentences = out.split(". ")
+    assert all(s.rstrip(".") + "." in text for s in sentences)
+    positions = [text.index(s.rstrip(".")) for s in sentences]
+    assert positions == sorted(positions)
+    assert len(out.split()) <= 20 * 1.15
+
+
+def test_extractive_summary_skips_restatements_and_unfinished_sentences():
+    from backend.services.summarization_policy import select_sentences
+    text = ("The monkey takes the wheel every single time. The monkey takes the wheel again and again here. "
+            "in Kuna because they drove a Range Rover. The panic monster wakes up near a deadline.")
+    out = select_sentences(text, target_words=18, embedder=_TopicEmbedder())
+    assert "Kuna" not in out
+    assert out.count("monkey") == 1 and "panic" in out
+
+
+def test_compress_never_calls_the_rewriting_model():
+    from unittest.mock import patch
+    from backend.services.summarization_service import SummarizationService
+    from backend.services.duration_profiles import get_profile
+    service = SummarizationService.__new__(SummarizationService)
+    text = " ".join(f"Sentence {i} explains the monkey and the panic monster in detail." for i in range(200))
+    with patch.object(SummarizationService, "_summarize_chunk", side_effect=AssertionError("model called")):
+        out, decision = service.summarize_with_policy(text, 120, get_profile(5), _TopicEmbedder())
+    assert decision["action"] == "compress"
+    from backend.services.summarization_policy import split_sentences
+    assert out and all(sentence in text for sentence in split_sentences(out))
+
+
+def test_a_lone_no_and_an_unclosed_quote_never_stand_as_summary_sentences():
+    # Job 5c5a8521 printed "No." and 'She went, "Ha.' on their own.
+    from backend.services.summarization_policy import select_sentences, split_sentences
+    text = ('It was a yearlong street fight about the panic monster. No. So this is what I learned about the monkey. '
+            'And she went, "Ha ha. No one wants to talk about the weather here." '
+            'The monkey takes the wheel every single time we try. The panic monster wakes up near a deadline.')
+    out = select_sentences(text, target_words=30, embedder=_TopicEmbedder())
+    assert all(len(s.split()) >= 5 for s in split_sentences(out))
+    assert '"Ha' not in out and "No. So" not in out

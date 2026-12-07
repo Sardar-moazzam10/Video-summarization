@@ -53,6 +53,8 @@ from typing import List, Optional, Sequence
 
 import numpy as np
 
+from .text_normalization import STAGE_CUE as _STAGE_CUE
+
 
 # Connectives fusion_engine injects between clusters. They are the fingerprint
 # of un-summarized fused text, because a real speaker does not start one
@@ -439,3 +441,124 @@ def deduplicate_sentences(
         return text
 
     return result
+
+
+# =====================================================================
+# EXTRACTIVE COMPRESSION
+# =====================================================================
+#
+# The summary is made of the speaker's own sentences. The news-trained rewriting
+# model invented names ("Gergen had a hypothesis", for Tim Urban), credits
+# ("author says"), facts ("the last class of this term's MIT OpenCourseWare
+# class") and garbled lists; on 58 stored summaries those errors were all in its
+# sentences, none in the ones copied from the transcript.
+
+# A passage is 1-3 consecutive sentences, so a pronoun keeps the sentence that
+# explains it: single sentences picked alone read as "And he wants to take all
+# of that into account." Words per passage:
+PASSAGE_MAX_SENTENCES = 3
+PASSAGE_MIN_WORDS = 12
+PASSAGE_MAX_WORDS = 70
+# A sentence shorter than this says too little to stand in a summary.
+MIN_SUMMARY_SENTENCE_WORDS = 5
+# Weight of "says something not yet said" against "sounds like the whole text".
+REDUNDANCY_WEIGHT = 0.6
+# Score taken off a passage whose first word points back at something unsaid.
+POINTS_BACK_PENALTY = 0.15
+_POINTS_BACK = re.compile(
+    r"^(?:and|but|so|or|because|then|also|it|its|it's|this|that|that's|these|those|they|they're|"
+    r"he|he's|she|she's|him|her|them|which|who|there)\b", re.IGNORECASE)
+_LEADING_FILLER = re.compile(r"^(?:(?:so|well|now|okay|ok|um|uh|you know|i mean|right)\s*,\s*|(?:so|and)\s+)+", re.IGNORECASE)
+
+
+def _spoken_sentence(sentence: str) -> str:
+    """The sentence as said, minus stage cues and a leading "So" / "And" / "Well," / "You know,"."""
+    s = _LEADING_FILLER.sub("", _STAGE_CUE.sub("", sentence)).strip()
+    return s[:1].upper() + s[1:] if s else s
+
+
+def select_sentences(text: str, target_words: int, embedder=None, min_passage_words: int = PASSAGE_MIN_WORDS) -> str:
+    """Passages of the speaker's own sentences that best cover `text` in about
+    `target_words`, in the order they were said. Nothing is reworded beyond
+    dropping stage cues and leading fillers, so nothing can be invented."""
+    from .text_normalization import _summary_sentences, is_unfinished_sentence
+
+    raw = [_STAGE_CUE.sub("", s).strip() for s in _summary_sentences(" ".join((text or "").split()))]
+    # Judged before the filler is stripped and the first letter raised, so a
+    # caption tail ("in Kuna because...") still reads as one.
+    # An unclosed quote ('And she went, "Ha ha.') runs on into the next sentence.
+    usable = [len(s.split()) >= MIN_SUMMARY_SENTENCE_WORDS and not is_unfinished_sentence(s)
+              and s.count('"') % 2 == 0 and s.count("“") == s.count("”") for s in raw]
+    sentences = [_spoken_sentence(s) for s in raw]
+    keep = [k for k, ok in enumerate(usable) if ok]
+    if not keep:
+        return text
+    limit = target_words * COMPRESSION_TOLERANCE
+    if sum(len(sentences[k].split()) for k in keep) <= limit:
+        return " ".join(sentences[k] for k in keep)
+
+    passages = []
+    for i in range(len(sentences)):
+        for n in range(1, PASSAGE_MAX_SENTENCES + 1):
+            run = list(range(i, i + n))
+            if run[-1] >= len(sentences) or not all(usable[k] for k in run):
+                break
+            words = sum(len(sentences[k].split()) for k in run)
+            if words > min(PASSAGE_MAX_WORDS, limit):
+                break
+            if words >= min(min_passage_words, target_words):
+                passages.append(run)
+    if not passages:
+        return " ".join(sentences[k] for k in keep)
+
+    sentence_vectors = _embed([sentences[k] for k in keep], embedder)
+    if sentence_vectors is None:
+        # No embedder: the opening passages, in order.
+        chosen_sentences, words = [], 0
+        for k in keep:
+            if chosen_sentences and words + len(sentences[k].split()) > limit:
+                break
+            chosen_sentences.append(k)
+            words += len(sentences[k].split())
+        return " ".join(sentences[k] for k in chosen_sentences)
+    vec = {k: sentence_vectors[n] for n, k in enumerate(keep)}
+    passage_vectors = np.array([np.mean([vec[k] for k in run], axis=0) for run in passages])
+    passage_vectors /= np.maximum(np.linalg.norm(passage_vectors, axis=1, keepdims=True), 1e-9)
+    centroid = np.mean(sentence_vectors, axis=0)
+    centroid /= max(float(np.linalg.norm(centroid)), 1e-9)
+    base = [float(passage_vectors[p] @ centroid) - (POINTS_BACK_PENALTY if _POINTS_BACK.match(sentences[run[0]]) else 0.0)
+            for p, run in enumerate(passages)]
+
+    chosen, used, words = [], set(), 0
+    skipped = {"overlap": 0, "too long": 0, "restates": 0}
+    remaining = set(range(len(passages)))
+    while remaining and words < target_words:
+        def gain(p):
+            redundancy = max((float(passage_vectors[p] @ passage_vectors[q]) for q in chosen), default=0.0)
+            return base[p] - REDUNDANCY_WEIGHT * redundancy
+
+        best = max(remaining, key=gain)
+        remaining.discard(best)
+        run = passages[best]
+        length = sum(len(sentences[k].split()) for k in run)
+        if used.intersection(run):
+            skipped["overlap"] += 1
+            continue
+        if words + length > limit:
+            skipped["too long"] += 1
+            continue
+        # A sentence that restates one already kept, or its neighbour in this passage.
+        if any(float(vec[k] @ vec[u]) >= SELF_SIMILARITY_THRESHOLD
+               for k in run for u in list(used) + [j for j in run if j < k]):
+            skipped["restates"] += 1
+            continue
+        chosen.append(best)
+        used.update(run)
+        words += length
+    if not used and min_passage_words > MIN_SUMMARY_SENTENCE_WORDS:
+        # Only short sentences fit the length: take them one at a time.
+        return select_sentences(text, target_words, embedder, MIN_SUMMARY_SENTENCE_WORDS)
+    if words < 0.7 * target_words:
+        print(f"[Summarizer] Picked {words} of {target_words} words from {len(keep)} usable of "
+              f"{len(sentences)} sentences; passages skipped: {skipped}")
+    return " ".join(sentences[k] for k in sorted(used))
