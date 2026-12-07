@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from backend.api.merge import _assert_job_owner
 from backend.core.config import Settings
 from backend.core.security import create_media_token, verify_media_token
-from backend.main import app
+from backend.main import _frontend_dir, app
 from backend.models.user import PasswordReset, UserCreate
 from backend.services.auth_service import AuthService, _utcnow
 
@@ -175,9 +175,11 @@ PUBLIC_ROUTES = {
     ("HEAD", "/health"),
     ("GET", "/api/v1/transcript/health"),
     ("GET", "/api/v1/merge/limits"),
-    # API name and version; declared only when no frontend build is served.
-    ("GET", "/"),
 }
+# API name and version. With a frontend build "/" serves the site instead, and
+# that route is not in the API schema.
+if _frontend_dir is None:
+    PUBLIC_ROUTES.add(("GET", "/"))
 # Opened by a signed ?token= media link instead of a login (the <video>/<audio>
 # tag cannot send a header); token scoping is covered by
 # test_media_token_is_scoped_to_job_and_artifact.

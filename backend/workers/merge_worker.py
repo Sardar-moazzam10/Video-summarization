@@ -90,14 +90,6 @@ async def startup(ctx):
     db = await get_database()
     logger.info("Database connection established for database: %s", db.name)
 
-    # Optional model warm-up so the first queued job has zero cold-start delay
-    try:
-        from ..services.summarization_service import _get_pipeline
-        _get_pipeline()
-        logger.info("BART summarization model warmed up in worker process.")
-    except Exception as exc:
-        logger.warning("Could not pre-warm summarization model in worker: %s", exc)
-
     try:
         from ..services.fusion_engine import get_sentence_transformer
         get_sentence_transformer()

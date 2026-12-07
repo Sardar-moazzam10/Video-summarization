@@ -46,12 +46,6 @@ async def lifespan(app: FastAPI):
     print(f"[OK] {settings.APP_NAME} starting...")
     # Pre-load AI models to eliminate cold start on first merge
     try:
-        from .services.summarization_service import _get_pipeline
-        _get_pipeline()
-        print("[OK] BART summarization model pre-loaded")
-    except Exception as e:
-        print(f"[WARN] Could not pre-load summarization model: {e}")
-    try:
         from .services.fusion_engine import get_sentence_transformer
         get_sentence_transformer()
         print("[OK] Sentence-BERT embedding model pre-loaded")
