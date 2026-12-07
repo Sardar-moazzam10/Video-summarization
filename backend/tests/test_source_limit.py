@@ -109,6 +109,16 @@ def test_video_durations_rejects_over_limit_without_probing(signed_in, limits):
     probe.assert_not_called()
 
 
+def test_keyword_capacity_uses_keyword_limit(signed_in, limits):
+    limits(5, 2)
+    response = signed_in.get(
+        "/api/v1/merge/keyword-capacity",
+        params={"video_ids": ",".join(_ids(3)), "keywords": "inflation"},
+    )
+    assert response.status_code == 400
+    assert "Maximum 2 videos" in response.json()["detail"]
+
+
 @pytest.mark.parametrize("method", ["post", "get"])
 def test_preflight_rejects_over_limit_without_fetching_transcripts(signed_in, limits, method):
     limits(3, 3)

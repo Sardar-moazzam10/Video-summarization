@@ -84,6 +84,8 @@ export const API = {
   // Real media duration per video, plus which summary lengths it allows.
   MERGE_VIDEO_DURATIONS: (videoIds) =>
     `${API_BASE_URL}/api/v1/merge/video-durations?video_ids=${encodeURIComponent(videoIds.join(','))}`,
+  MERGE_KEYWORD_CAPACITY: (videoIds, keywords) =>
+    `${API_BASE_URL}/api/v1/merge/keyword-capacity?video_ids=${encodeURIComponent(videoIds.join(','))}&keywords=${encodeURIComponent(keywords.join(','))}`,
 
   // Chat
   CHAT: `${API_BASE_URL}/api/v1/chat`,

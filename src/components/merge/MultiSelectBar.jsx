@@ -19,6 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import DurationSelector from './DurationSelector';
 import { API, authenticatedFetch } from '../../config/api';
 import { useSourceLimit } from '../../utils/sourceSelection';
+import { useKeywordCapacity, keywordCapacityMessage } from './useKeywordCapacity.js';
 
 const getVideoId = (v) => {
   if (!v) return '';
@@ -37,6 +38,8 @@ const MultiSelectBar = ({
   isLoading = false,
   // Which per-type video limit applies: 'overall' or 'keyword'.
   sourceScope = 'overall',
+  // Keyword summaries only: the lengths offered are limited to what the videos say about these.
+  keywords = null,
 }) => {
   const maxSources = useSourceLimit(sourceScope);
   const [duration, setDuration] = useState(10);
@@ -202,14 +205,42 @@ const MultiSelectBar = ({
   // Transcript preflight is deliberately submit-time only (SearchPage.handleMerge).
   // Running it here as well duplicated selected-source acquisition.
 
+  const keywordCapacity = useKeywordCapacity(uniqueVideoIds, keywords, validationStatus === 'valid');
+  const keywordChecking = keywordCapacity.status === 'checking';
+  const keywordAllowed = keywordCapacity.data ? keywordCapacity.data.allowed_durations : null;
+  const keywordMessage = keywordCapacityMessage(keywordCapacity);
+  const keywordBlocked = Array.isArray(keywordAllowed) && keywordAllowed.length === 0;
+  const selectableDurations =
+    Array.isArray(allowedDurations) && Array.isArray(keywordAllowed)
+      ? allowedDurations.filter((m) => keywordAllowed.includes(m))
+      : allowedDurations;
+  const selectableKey = Array.isArray(selectableDurations) ? selectableDurations.join(',') : '';
+  const keywordReasons = {};
+  if (Array.isArray(allowedDurations) && Array.isArray(keywordAllowed)) {
+    allowedDurations
+      .filter((m) => !keywordAllowed.includes(m))
+      .forEach((m) => { keywordReasons[m] = 'More than the videos say on the keyword'; });
+  }
+
+  useEffect(() => {
+    if (!Array.isArray(keywordAllowed) || !Array.isArray(selectableDurations)) return;
+    setDuration((current) => {
+      if (selectableDurations.length === 0) return null;
+      if (current && selectableDurations.includes(current)) return current;
+      return selectableDurations.includes(10) ? 10 : selectableDurations[selectableDurations.length - 1];
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectableKey, keywordCapacity.status]);
+
   // Strict canMerge gating
   const canMerge =
     count >= 1 &&
     !isLoading &&
     validationStatus === 'valid' &&
+    !keywordChecking &&
     duration !== null &&
-    Array.isArray(allowedDurations) &&
-    allowedDurations.includes(duration);
+    Array.isArray(selectableDurations) &&
+    selectableDurations.includes(duration);
 
   const handleMerge = () => {
     if (canMerge) {
@@ -221,6 +252,7 @@ const MultiSelectBar = ({
     if (validationStatus === 'validating') return 'Verifying...';
     if (validationStatus === 'too_short') return 'Too Short';
     if (validationStatus === 'verification_failed') return 'Unverified';
+    if (keywordBlocked) return 'Not enough on keyword';
     const labels = {
       5: '5 min • Quick',
       10: '10 min • Key concepts',
@@ -241,6 +273,8 @@ const MultiSelectBar = ({
     if (validationStatus === 'verification_failed') {
       return 'Could not verify duration for all selected videos';
     }
+    if (keywordChecking) return 'Checking what the videos say about your keyword...';
+    if (keywordBlocked) return keywordMessage;
     if (!duration) return 'Please choose an output duration';
     return undefined;
   };
@@ -302,7 +336,8 @@ const MultiSelectBar = ({
                           setDurationNotice(null);
                           setShowDurationPicker(false);
                         }}
-                        allowedDurations={allowedDurations}
+                        allowedDurations={selectableDurations}
+                        reasonByDuration={keywordReasons}
                         sourceDurationLabel={combinedDurationLabel}
                         validationStatus={validationStatus}
                         compact
@@ -310,6 +345,16 @@ const MultiSelectBar = ({
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {keywordMessage && (
+                  <p
+                    className={`px-4 pt-3 text-xs ${keywordBlocked ? 'text-amber-300' : 'text-dark-300'}`}
+                    role={keywordBlocked ? 'alert' : 'status'}
+                    data-testid="keyword-capacity-note"
+                  >
+                    {keywordMessage}
+                  </p>
+                )}
 
                 {/* Main Content */}
                 <div className="p-4">
@@ -492,10 +537,10 @@ const MultiSelectBar = ({
                             />
                             <span>Processing...</span>
                           </>
-                        ) : validationStatus === 'validating' ? (
+                        ) : validationStatus === 'validating' || keywordChecking ? (
                           <>
                             <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                            <span>Checking...</span>
+                            <span>{keywordChecking ? 'Checking keyword...' : 'Checking...'}</span>
                           </>
                         ) : (
                           <>

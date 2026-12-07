@@ -16,6 +16,9 @@ const REEL_SUMMARY_MINUTES = 5;
 // Preview links are signed for 15 minutes; reload the list before reusing an older one.
 const TOKEN_FRESH_MS = 10 * 60 * 1000;
 
+// The "What is a Neural Network?" summary is kept out of this list on purpose; it stays in the Library.
+const HIDDEN_SOURCE_JOB = '1931ea5c-9a03-4fc8-90da-0fa63b698aa6';
+
 const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
 const clock = (seconds) => {
   const s = Math.max(0, Math.round(seconds || 0));
@@ -112,7 +115,7 @@ export default function ReelsPage() {
     try {
       const [mine, from] = await Promise.all([getJson('/api/v1/reel/mine', signal), getJson('/api/v1/reel/sources', signal)]);
       setReels(mine.reels || []);
-      setSources(from.sources || []);
+      setSources((from.sources || []).filter((s) => s.job_id !== HIDDEN_SOURCE_JOB));
       loadedAt.current = Date.now();
       setStatus('ready');
       return mine.reels || [];

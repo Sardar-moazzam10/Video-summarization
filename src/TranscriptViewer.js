@@ -528,9 +528,9 @@ const styles = {
   container: {
     position: 'relative',
     zIndex: 1,
-    maxWidth: '900px',
+    maxWidth: '1240px',
     margin: '0 auto',
-    padding: 'var(--page-top, 100px) 20px 60px',
+    padding: 'var(--page-top, 100px) var(--page-gutter, 32px) 60px',
   },
   header: {
     textAlign: 'center',

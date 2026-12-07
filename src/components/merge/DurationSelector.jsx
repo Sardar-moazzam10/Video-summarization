@@ -84,6 +84,8 @@ const DurationSelector = ({
   // The backend computes this from real media duration and re-checks it on
   // submit — this only saves the user a round trip and explains why.
   allowedDurations = null,
+  // Why a particular length is unavailable when the source length is not the reason.
+  reasonByDuration = {},
   sourceDurationLabel = '',
   validationStatus = null,
   validationMessage = '',
@@ -105,7 +107,8 @@ const DurationSelector = ({
   const isAllowed = (minutes) =>
     Array.isArray(allowedDurations) && allowedDurations.includes(minutes);
 
-  const getReason = () => {
+  const getReason = (minutes) => {
+    if (reasonByDuration[minutes]) return reasonByDuration[minutes];
     if (status === 'validating') return 'Verifying length...';
     if (status === 'verification_failed') return 'Length unverified';
     if (sourceDurationLabel) return `Video is only ${sourceDurationLabel}`;
@@ -174,7 +177,7 @@ const DurationSelector = ({
               onClick={() => !isDisabled && onChange(duration.value)}
               disabled={isDisabled}
               aria-disabled={isDisabled}
-              title={!allowed ? getReason() : undefined}
+              title={!allowed ? getReason(duration.value) : undefined}
               data-testid={`duration-option-${duration.value}`}
               className={`
                 relative overflow-hidden rounded-xl p-4 text-left
@@ -237,7 +240,7 @@ const DurationSelector = ({
                   </p>
                 ) : (
                   <p className="text-sm text-amber-500/90" data-testid={`duration-reason-${duration.value}`}>
-                    {getReason()}
+                    {getReason(duration.value)}
                   </p>
                 )}
 

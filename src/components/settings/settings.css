@@ -1,5 +1,5 @@
 /* Settings pages (Account, Security). Prefixed vf-set-; the header/tabs live in settings-tabs.css. */
-.vf-set { max-width: 1080px; margin: 0 auto; padding: var(--page-top, 90px) 32px 64px; color: #fff; font-family: 'Inter', system-ui, sans-serif; }
+.vf-set { max-width: 1240px; margin: 0 auto; padding: var(--page-top, 90px) var(--page-gutter, 32px) 64px; color: #fff; font-family: 'Inter', system-ui, sans-serif; }
 .vf-set-grid { display: grid; gap: 18px; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); align-items: start; }
 .vf-set-grid--wide-first { grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); }
 .vf-set-col { display: grid; gap: 18px; min-width: 0; }

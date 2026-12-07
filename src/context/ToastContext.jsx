@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { ToastContainer } from '../components/ui/Toast';
 
 const ToastContext = createContext(null);
@@ -12,19 +12,31 @@ export const ToastProvider = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Queue: only the head is shown; the next one appears after it closes.
+  // An identical message already waiting or showing is dropped, not repeated.
   const showToast = useCallback((message, type = 'info', duration = 4000) => {
     const id = ++_id;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    if (duration > 0) {
-      setTimeout(() => removeToast(id), duration);
-    }
+    setToasts((prev) =>
+      prev.some((t) => t.message === message && t.type === type)
+        ? prev
+        : [...prev, { id, message, type, duration }]
+    );
     return id;
-  }, [removeToast]);
+  }, []);
+
+  const current = toasts[0];
+  const currentId = current?.id;
+  const currentDuration = current?.duration;
+  useEffect(() => {
+    if (currentId == null || !(currentDuration > 0)) return undefined;
+    const timer = setTimeout(() => removeToast(currentId), currentDuration);
+    return () => clearTimeout(timer);
+  }, [currentId, currentDuration, removeToast]);
 
   return (
     <ToastContext.Provider value={{ showToast, removeToast }}>
       {children}
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ToastContainer toasts={current ? [current] : []} onRemove={removeToast} />
     </ToastContext.Provider>
   );
 };

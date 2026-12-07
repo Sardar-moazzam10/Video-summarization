@@ -542,6 +542,177 @@ def _duration_error(source_seconds: float, requested_minutes: int) -> Dict:
     }
 
 
+KEYWORD_CAPACITY_TRANSCRIPT_TIMEOUT = 20.0
+KEYWORD_CAPACITY_COMPUTE_TIMEOUT = 120.0
+KEYWORD_CAPACITY_CREATE_WAIT = 10.0
+_KEYWORD_CAPACITY_CACHE: Dict[tuple, Dict] = {}
+_KEYWORD_CAPACITY_CACHE_SIZE = 64
+# One measurement at a time: each one segments and embeds whole transcripts on the CPU,
+# and a user ticking several videos in a row would otherwise stack them.
+_KEYWORD_CAPACITY_LOCK = asyncio.Lock()
+
+
+def _clean_keywords(values) -> List[str]:
+    """Trimmed keywords, de-duplicated without regard to case, in the order given."""
+    seen, out = set(), []
+    for value in values or []:
+        text = str(value).strip()
+        if text and text.casefold() not in seen:
+            seen.add(text.casefold())
+            out.append(text)
+    return out
+
+
+async def _measure_keyword_capacity(video_ids: List[str], keywords: List[str]) -> Optional[Dict]:
+    """
+    Seconds of the selected videos that discuss the keywords, or None when that
+    cannot be measured quickly (a transcript is not available yet, is not in
+    English, or the model is unavailable).
+
+    None is "unknown", never "nothing found": the caller lets the job start and
+    the pipeline applies the same limit once it has the transcripts.
+    """
+    ids = list(dict.fromkeys(extract_video_id(v) for v in video_ids))
+    key = (tuple(sorted(ids)), tuple(k.casefold() for k in keywords))
+    if key in _KEYWORD_CAPACITY_CACHE:
+        return _KEYWORD_CAPACITY_CACHE[key]
+    async with _KEYWORD_CAPACITY_LOCK:
+        if key in _KEYWORD_CAPACITY_CACHE:
+            return _KEYWORD_CAPACITY_CACHE[key]
+        return await _measure_keyword_capacity_uncached(ids, keywords, key)
+
+
+async def _measure_keyword_capacity_uncached(ids: List[str], keywords: List[str], key: tuple) -> Optional[Dict]:
+    texts, segments_map = await fetch_transcripts_with_segments(
+        ids, allow_whisper=False, per_source_timeout=KEYWORD_CAPACITY_TRANSCRIPT_TIMEOUT,
+    )
+    if any(not segments_map.get(vid) for vid in ids):
+        return None
+
+    def measure() -> Optional[Dict]:
+        from langdetect import detect
+        from ..services.coverage_selector import _embed_segments
+        from ..services.fusion_engine import get_sentence_transformer
+        from ..services.keyword_capacity import keyword_scores, measure_keyword_capacity
+        from ..services.semantic_segmenter import build_semantic_segments
+
+        for vid in ids:
+            # Keywords are matched against English text; an untranslated transcript
+            # would read as "nothing found" when the truth is "not checked".
+            if detect((texts.get(vid) or "")[:3000]) != "en":
+                return None
+        embedder = get_sentence_transformer()
+        segments = []
+        for vid in ids:
+            segments.extend(build_semantic_segments(
+                segments_map[vid], vid,
+                settings.SEGMENT_MIN_SECONDS, settings.SEGMENT_MAX_SECONDS, embedder,
+            ))
+        vectors = _embed_segments(segments, embedder)
+        if vectors is None:
+            return None
+        scores = keyword_scores(vectors, embedder.encode(list(keywords), show_progress_bar=False))
+        return measure_keyword_capacity(segments, keywords, scores, _keyword_evidence_matches)
+
+    try:
+        capacity = await asyncio.wait_for(
+            asyncio.to_thread(measure), timeout=KEYWORD_CAPACITY_COMPUTE_TIMEOUT
+        )
+    except Exception as exc:
+        print(f"[KeywordCapacity] Could not measure {keywords} in {ids}: {type(exc).__name__}: {exc}")
+        return None
+    if capacity is not None:
+        if len(_KEYWORD_CAPACITY_CACHE) >= _KEYWORD_CAPACITY_CACHE_SIZE:
+            _KEYWORD_CAPACITY_CACHE.pop(next(iter(_KEYWORD_CAPACITY_CACHE)))
+        _KEYWORD_CAPACITY_CACHE[key] = capacity
+    return capacity
+
+
+def _keyword_capacity_payload(keywords: List[str], capacity: Optional[Dict]) -> Dict:
+    """What the picker shows; the same lengths create_merge_job accepts."""
+    from ..services.keyword_capacity import lengths_keyword_can_fill
+
+    if capacity is None:
+        return {
+            "status": "unknown",
+            "keyword_seconds": None,
+            "keyword_duration_label": None,
+            "keywords": [{"keyword": k, "seconds": None, "found": None} for k in keywords],
+            "allowed_durations": sorted(DURATION_PROFILES),
+        }
+    seconds = float(capacity["seconds"])
+    allowed = lengths_keyword_can_fill(seconds, list(DURATION_PROFILES))
+    return {
+        "status": "measured" if allowed else ("too_little" if seconds > 0 else "not_found"),
+        "keyword_seconds": round(seconds, 1),
+        "keyword_duration_label": format_duration(seconds) if seconds else None,
+        "keywords": [
+            {"keyword": k, "seconds": capacity["per_keyword"].get(k, 0.0),
+             "found": capacity["per_keyword"].get(k, 0.0) > 0}
+            for k in keywords
+        ],
+        "allowed_durations": allowed,
+    }
+
+
+def _keyword_length_note(keywords: List[str], keyword_seconds: Optional[float], requested_minutes: int) -> Optional[str]:
+    """Why a keyword summary is shorter than asked, or None when it is not capped."""
+    if not keyword_seconds or keyword_seconds >= requested_minutes * 60:
+        return None
+    named = ", ".join(f"\u201c{k}\u201d" for k in keywords)
+    return (f"The videos say about {format_duration(keyword_seconds)} on {named}, "
+            f"so this summary is shorter than the {requested_minutes} minutes you chose.")
+
+
+def _keyword_capacity_error(keywords: List[str], payload: Dict, requested_minutes: int) -> Dict:
+    """Structured KEYWORD_MATERIAL_TOO_SHORT payload."""
+    named = ", ".join(f"\u201c{k}\u201d" for k in keywords)
+    allowed = payload["allowed_durations"]
+    if payload["status"] == "not_found":
+        message = f"The selected videos do not talk about {named}. Try another keyword or other videos."
+    elif not allowed:
+        message = (
+            f"The selected videos say only {payload['keyword_duration_label']} about {named}, "
+            "which is too little for a keyword summary. Try another keyword or add videos."
+        )
+    else:
+        message = (
+            f"The selected videos say about {payload['keyword_duration_label']} on {named}. "
+            f"Please choose {max(allowed)} minutes or less."
+        )
+    return {
+        "code": "KEYWORD_MATERIAL_TOO_SHORT",
+        "error_code": "KEYWORD_MATERIAL_TOO_SHORT",
+        "message": message,
+        "requested_duration_minutes": int(requested_minutes),
+        "keyword_seconds": payload["keyword_seconds"],
+        "keywords": payload["keywords"],
+        "allowed_durations": allowed,
+        "max_allowed_minutes": max(allowed) if allowed else None,
+    }
+
+
+@router.get("/keyword-capacity")
+async def get_keyword_capacity(
+    video_ids: str,
+    keywords: str,
+    _user: dict = Depends(get_current_user),
+):
+    """
+    How much the selected videos say about the keywords, and which summary
+    lengths that can fill. Comma-separated ids and keywords.
+
+    Like /video-durations this is a convenience for the picker:
+    create_merge_job re-checks it and the pipeline enforces it again.
+    """
+    ids = list(dict.fromkeys(v.strip() for v in (video_ids or "").split(",") if v.strip()))
+    terms = _clean_keywords((keywords or "").split(","))[:30]
+    if not ids or not terms:
+        raise HTTPException(400, "At least one video_id and one keyword are required")
+    _enforce_source_limit(len(ids), "keyword")
+    return _keyword_capacity_payload(terms, await _measure_keyword_capacity(ids, terms))
+
+
 @router.get("/video-durations")
 async def get_video_durations(
     video_ids: str,
@@ -703,6 +874,29 @@ async def create_merge_job(
     source_durations_map = {extract_video_id(vid): round(float(d), 1) for vid, d in known.items()}
 
     intent = _resolve_intent_contract(request, source_count=len(canonical_video_ids))
+
+    # A keyword summary cannot be longer than what the videos say about the keyword.
+    # "unknown" (transcripts not ready) is let through; the pipeline applies the
+    # same limit after it has fetched them.
+    keyword_terms = _semantic_intent_terms(request)
+    if keyword_terms:
+        # The picker has normally measured this already, so the answer is cached.
+        # When it has not, creating the job must not hang on a measurement that
+        # can take a minute: it carries on in the background and counts as unknown.
+        measurement = asyncio.ensure_future(
+            _measure_keyword_capacity(canonical_video_ids, keyword_terms)
+        )
+        try:
+            measured = await asyncio.wait_for(
+                asyncio.shield(measurement), timeout=KEYWORD_CAPACITY_CREATE_WAIT
+            )
+        except asyncio.TimeoutError:
+            measured = None
+        capacity_payload = _keyword_capacity_payload(keyword_terms, measured)
+        if request.target_duration_minutes not in capacity_payload["allowed_durations"]:
+            raise HTTPException(422, detail=_keyword_capacity_error(
+                keyword_terms, capacity_payload, request.target_duration_minutes
+            ))
 
     # Create job
     job = MergeJob(
@@ -2131,9 +2325,34 @@ async def run_semantic_selection(
     # and Deep Search (`query` + `selected_keywords`). TF-IDF remains the
     # candidate generator; this stage filters/canonicalises and adds unit labels.
     intent_text = " ".join(keywords).strip()
+
+    # Keyword jobs choose from the material that is about the keyword, and are
+    # no longer than that material. Before this, relevance was one weight among
+    # several and a real 5-minute "sensitivity" summary kept 1 on-keyword clip in 8
+    # although the lecture had 6. Title jobs never enter this branch.
+    candidate_segments = global_segments
+    keyword_material = None
+    if policy.keyword_objective and query_embedding is not None:
+        from ..services.coverage_selector import _embed_segments
+        from ..services.keyword_capacity import keyword_scores, measure_keyword_capacity
+        vectors = await asyncio.to_thread(_embed_segments, global_segments, embedder)
+        if vectors is not None:
+            keyword_material = measure_keyword_capacity(
+                global_segments, keywords,
+                keyword_scores(vectors, query_embedding), _keyword_evidence_matches,
+            )
+            if keyword_material["matched_indices"]:
+                candidate_segments = [global_segments[i] for i in keyword_material["matched_indices"]]
+                budget = min(budget, float(keyword_material["seconds"]))
+            print(
+                f"[Semantic] Keyword material: {keyword_material['seconds']:.0f}s in "
+                f"{len(keyword_material['matched_indices'])}/{len(global_segments)} segments "
+                f"-> budget {budget:.0f}s"
+            )
+
     knowledge_plan = await asyncio.to_thread(
         build_knowledge_plan,
-        global_segments,
+        candidate_segments,
         concepts,
         query=intent_text,
         query_embedding=(
@@ -2152,7 +2371,7 @@ async def run_semantic_selection(
     await say(f"Selecting the best {budget:.0f}s from the global candidate pool...")
     result = await asyncio.to_thread(
         select_segments,
-        global_segments,
+        candidate_segments,
         budget,
         concepts,
         weights,
@@ -2273,7 +2492,7 @@ async def run_semantic_selection(
     all_selected, post_cta_boundary_stats = repair_physical_boundaries(all_selected)
     from ..services.coverage_selector import OVERSHOOT_TOLERANCE
     all_selected, reconciliation_stats = reconcile_physical_duration(
-        all_selected, global_segments, raw_segments, global_segments, budget,
+        all_selected, candidate_segments, raw_segments, global_segments, budget,
         min_fill=weights.min_budget_fill,
         overshoot_tolerance=OVERSHOOT_TOLERANCE,
     )
@@ -2441,6 +2660,7 @@ async def run_semantic_selection(
         "trace": all_trace,
         "content_type": content_type_result.content_type,
         "content_type_confidence": content_type_result.confidence,
+        "keyword_seconds": keyword_material["seconds"] if keyword_material else None,
     }
 
 
@@ -3132,6 +3352,14 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                     content_type = semantic.get("content_type", "explanatory")
                     content_type_confidence = float(semantic.get("content_type_confidence", 0.0))
                     all_highlights = list(highlight_segments_result)
+                    # Create lets a job through while the keyword's material is
+                    # still unmeasured; the selection then caps it, and says so.
+                    length_note = _keyword_length_note(
+                        _semantic_intent_terms(job), semantic.get("keyword_seconds"),
+                        int(job.target_duration_minutes),
+                    )
+                    if length_note:
+                        job_warning = (job_warning + " | " + length_note) if job_warning else length_note
                 else:
                     if settings.ENABLE_SEMANTIC_SELECTION and len(unique_video_ids) > 1:
                         raise RuntimeError("Multi-video semantic selection returned no complete clips")

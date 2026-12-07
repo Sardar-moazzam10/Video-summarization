@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import './Toast.css';
 
@@ -37,9 +38,11 @@ export const useToast = () => {
  * Toast Container — render at root level
  */
 export const ToastContainer = ({ toasts, onRemove }) => {
-  return (
+  // Portal to <body>: a transformed/filtered ancestor would otherwise become the
+  // containing block for position:fixed and pull the toast out of the viewport corner.
+  return createPortal(
     <div className="toast-container">
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {toasts.map((toast) => (
           <Toast
             key={toast.id}
@@ -49,7 +52,8 @@ export const ToastContainer = ({ toasts, onRemove }) => {
           />
         ))}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -57,11 +61,6 @@ export const ToastContainer = ({ toasts, onRemove }) => {
  * Individual Toast Component
  */
 const Toast = ({ message, type, onClose }) => {
-  useEffect(() => {
-    const timer = setTimeout(onClose, 4000);
-    return () => clearTimeout(timer);
-  }, [onClose]);
-
   const getIcon = () => {
     switch (type) {
       case 'success':

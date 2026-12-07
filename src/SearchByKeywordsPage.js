@@ -706,6 +706,7 @@ const SearchByKeywordsPage = () => {
           onClear={() => setSelectedVideos([])}
           onMerge={handleMerge}
           isLoading={isMerging}
+          keywords={selectedKeywordsFromInput(keyword)}
         />
 
 
