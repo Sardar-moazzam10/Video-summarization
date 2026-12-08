@@ -26,6 +26,27 @@ test('a keyword the selected clips never support is reported as such, not hidden
   expect(coverage).toHaveTextContent('interest rates: no meaningful supporting evidence found');
 });
 
+test("the job's keyword rule decides found, passing mention and not found", () => {
+  renderResult({
+    selected_keywords: ['left join', 'right join', 'cross join'],
+    keyword_coverage: [
+      { keyword: 'left join', status: 'found' },
+      { keyword: 'right join', status: 'weak' },
+      { keyword: 'cross join', status: 'not_found' },
+    ],
+    // The structured output would call right join supported: the rule's verdict wins.
+    structured_text_output: { keyword_coverage: [{ keyword: 'right join', status: 'supported' }] },
+    highlight_segments: [
+      { start: 0, end: 30, keyword_matches: ['left join'] },
+      { start: 30, end: 60, keyword_matches: ['left join', 'right join'] },
+    ],
+  });
+  const coverage = screen.getByTestId('keyword-coverage');
+  expect(coverage).toHaveTextContent('left join: 2 of 2 selected clips match it — supported by selected source evidence');
+  expect(coverage).toHaveTextContent('right join: 1 of 2 selected clips match it — only mentioned in passing in these videos');
+  expect(coverage).toHaveTextContent('cross join: no meaningful supporting evidence found');
+});
+
 test('overall summaries show no keyword coverage block', () => {
   renderResult({ selected_keywords: [], highlight_segments: [] });
   expect(screen.queryByTestId('keyword-coverage')).not.toBeInTheDocument();

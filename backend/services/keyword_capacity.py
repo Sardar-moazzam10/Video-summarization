@@ -70,3 +70,35 @@ def lengths_keyword_can_fill(keyword_seconds: float, lengths_minutes: Sequence[i
     if not fits and lengths_minutes and float(keyword_seconds) >= MIN_KEYWORD_SECONDS:
         return [min(lengths_minutes)]
     return fits
+
+
+def capacity_from_evidence(segments: Sequence, keywords: Sequence[str], evidence) -> Dict:
+    """The same capacity shape as measure_keyword_capacity, from the shared keyword rule.
+
+    A keyword with only near misses ("weak") contributes its single strongest piece,
+    so it is represented without padding the summary with off-topic material.
+    """
+    from .keyword_evidence import keyword_coverage
+
+    coverage = keyword_coverage(segments, keywords, evidence)
+    chosen = {i for i, owner in enumerate(evidence.owner) if owner}
+    for item in coverage:
+        if item["status"] == "weak":
+            chosen.add(item["best_index"])
+    per_keyword = {item["keyword"]: float(item["seconds"]) if item["status"] == "found" else 0.0
+                   for item in coverage}
+    per_video: Dict[str, float] = {}
+    total = 0.0
+    for index in sorted(chosen):
+        segment = segments[index]
+        seconds = max(0.0, float(segment.end_time) - float(segment.start_time))
+        total += seconds
+        video_id = getattr(segment, "video_id", "")
+        per_video[video_id] = per_video.get(video_id, 0.0) + seconds
+    return {
+        "seconds": round(total, 1),
+        "per_keyword": {keyword: round(value, 1) for keyword, value in per_keyword.items()},
+        "per_video": {video: round(value, 1) for video, value in per_video.items()},
+        "matched_indices": sorted(chosen),
+        "coverage": [{key: value for key, value in item.items() if key != "best_index"} for item in coverage],
+    }

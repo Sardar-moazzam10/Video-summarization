@@ -391,6 +391,7 @@ def _chapter_title(blocks: Sequence[ContentBlock], used: Sequence[str] = ()) -> 
 
 CHAPTER_SENTENCES = 2
 CHAPTER_EXCERPT_WORDS = 30
+CHAPTER_WINDOW_WORDS = 60
 
 
 def _chapter_excerpt(group: Sequence[ContentBlock]) -> str:
@@ -441,6 +442,76 @@ def _chapters(plan: ContentPlan, sentences: Sequence[str] = (), sentence_vectors
             "timestamp_seconds": start_secs,
             "timestamp_label": f"{mins:02d}:{secs:02d}",
             "video_id": getattr(first_block, "video_id", ""),
+        })
+    return chapters
+
+
+def _keyword_window(text: str, keyword: str) -> str:
+    """About CHAPTER_EXCERPT_WORDS words of `text` around the first time `keyword` is said."""
+    from .keyword_evidence import spoken_pattern
+
+    words = text.split()
+    pattern = spoken_pattern(keyword)
+    match = pattern.search(text.casefold().replace("-", " ")) if pattern else None
+    at = len(text[:match.start()].split()) if match else 0
+    start = max(0, at - CHAPTER_EXCERPT_WORDS // 3)
+    window = words[start:start + CHAPTER_EXCERPT_WORDS]
+    return ("…" if start else "") + " ".join(window) + ("…" if start + len(window) < len(words) else "")
+
+
+def keyword_chapters(summary_text: str, coverage: Sequence[Dict[str, Any]],
+                     clips: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One chapter per requested keyword that the selected clips cover.
+
+    A keyword summary is organised by what the user asked for, so a chapter is
+    titled with the keyword and starts at the clip that fits it best by the job's
+    keyword rule (`keyword_scores` holds that rule's margins). Its text is the
+    summary's own sentences that say the keyword, or the clip's opening words.
+    A keyword with no clip gets no chapter; the result page reports it as not found.
+    """
+    from .keyword_evidence import spoken_in
+
+    def margin(clip, keyword):
+        return float((clip.get("keyword_scores") or {}).get(keyword, 0.0))
+
+    def owner(clip):
+        # A clip that fits several keywords (a comparison) belongs to the best-fitting one.
+        matches = list(clip.get("keyword_matches") or ())
+        return max(matches, key=lambda keyword: margin(clip, keyword)) if matches else None
+
+    sentences = _split_sentences(sanitize_summary_text(summary_text or ""))
+    chapters, used = [], set()
+    for item in coverage or []:
+        keyword = item.get("keyword") or ""
+        if item.get("status") not in ("found", "weak"):
+            continue
+        labelled = [clip for clip in clips or [] if keyword in (clip.get("keyword_matches") or ())]
+        if not labelled:
+            continue
+        # Prefer a clip this keyword owns, then one no earlier chapter starts at.
+        best = max(labelled, key=lambda clip: (owner(clip) == keyword, id(clip) not in used, margin(clip, keyword)))
+        used.add(id(best))
+        own = [sentence for sentence in sentences if spoken_in(keyword, sentence)][:CHAPTER_SENTENCES]
+        if own:
+            text = sanitize_summary_text(" ".join(own))
+            words = text.split()
+            if len(words) > CHAPTER_WINDOW_WORDS:
+                # Unpunctuated captions make one "sentence" of hundreds of words, shared
+                # by every keyword it names: show where the keyword is said in the
+                # chapter's own clip, or else in that sentence.
+                clip_text = " ".join(str(best.get("text") or "").split())
+                text = _keyword_window(clip_text if spoken_in(keyword, clip_text) else text, keyword)
+        else:
+            words = " ".join(str(best.get("text") or "").split()).split()
+            text = " ".join(words[:CHAPTER_EXCERPT_WORDS]) + ("…" if len(words) > CHAPTER_EXCERPT_WORDS else "")
+        start_secs = int(float(best.get("start_time", 0.0) or 0.0))
+        mins, secs = divmod(start_secs, 60)
+        chapters.append({
+            "title": chapter_label(keyword) if keyword.isascii() else keyword,
+            "text": text,
+            "timestamp_seconds": start_secs,
+            "timestamp_label": f"{mins:02d}:{secs:02d}",
+            "video_id": best.get("video_id") or "",
         })
     return chapters
 

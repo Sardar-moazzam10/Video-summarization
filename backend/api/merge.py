@@ -563,6 +563,90 @@ def _clean_keywords(values) -> List[str]:
     return out
 
 
+def _validated_keywords(values) -> List[str]:
+    """The server's keyword input rules; a 422 the user can act on otherwise."""
+    from ..services.keyword_evidence import KeywordInputError, clean_keywords
+    try:
+        return clean_keywords(values)
+    except KeywordInputError as exc:
+        raise HTTPException(422, detail={"code": "INVALID_KEYWORDS", "error_code": "INVALID_KEYWORDS",
+                                         "message": str(exc)})
+
+
+def _keyword_rule(job=None) -> str:
+    """The rule a job was created with; new work uses the configured rule."""
+    return (getattr(job, "keyword_rule_version", None) if job is not None else None) or (
+        "contrastive-v1" if settings.KEYWORD_EVIDENCE_RULE == "contrastive" else "legacy")
+
+
+async def _known_titles(video_ids: List[str], user_id: Optional[str] = None) -> Dict[str, str]:
+    """YouTube titles (public metadata) for the videos.
+
+    The keyword rule reads titles, so a video must not be judged differently on
+    its first summary (before any title was stored) than on later ones. With a
+    user, missing titles are fetched through the rights lookup the job runs anyway
+    (10 s timeout); a title that still cannot be had is skipped and logged.
+    """
+    from ..services.rights_service import ensure_source_rights_for_videos, get_source_rights_collection
+    titles: Dict[str, str] = {}
+    try:
+        coll = await get_source_rights_collection()
+        async for doc in coll.find(
+            {"source_id": {"$in": list(video_ids)}, "source_title": {"$nin": [None, ""]}},
+            {"source_id": 1, "source_title": 1},
+        ):
+            titles.setdefault(doc["source_id"], doc["source_title"])
+        missing = [video for video in video_ids if video not in titles]
+        if missing and user_id:
+            for record in await ensure_source_rights_for_videos(user_id, missing):
+                if getattr(record, "source_title", None):
+                    titles[record.source_id] = record.source_title
+        still_missing = [video for video in video_ids if video not in titles]
+        if still_missing:
+            logger.warning("No title for %s; keyword matching runs without the main-subject check for them",
+                           still_missing)
+    except Exception as exc:
+        logger.warning("Could not read video titles for keyword matching: %s", exc)
+    return titles
+
+
+def _embed_like_segmenter(segments, embedder) -> None:
+    """Give clips the vector the segmenter gives pieces: the mean of the
+    normalised vectors of their sentences (semantic_segmenter._make_segment).
+
+    A clip judged again after its boundaries moved must be scored in the same
+    space it was first judged in; one vector of the joined text scores differently
+    and moved real clips across the keyword margin."""
+    import re
+    import numpy as np
+    groups = []
+    for segment in segments:
+        texts = [s.text for s in (getattr(segment, "sentences", None) or [])
+                 if s.text and s.start >= segment.start_time - 0.5 and s.end <= segment.end_time + 0.5]
+        if " ".join(texts).split() != (segment.text or "").split():
+            texts = [t for t in re.split(r"(?<=[.!?।])\s+", segment.text or "") if t.strip()] or [segment.text or ""]
+        groups.append(texts)
+    flat = [text for texts in groups for text in texts]
+    vectors = np.asarray(embedder.encode(flat, show_progress_bar=False), dtype=float)
+    vectors = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-9)
+    at = 0
+    for segment, texts in zip(segments, groups):
+        mean = vectors[at:at + len(texts)].mean(axis=0)
+        at += len(texts)
+        segment.embedding = mean / max(float(np.linalg.norm(mean)), 1e-9)
+
+
+def _judge_keywords(segments, keywords, embedder, titles, rivals=None, typical=None):
+    """The shared keyword rule over semantic segments (capacity, pre-check, selection)."""
+    from ..services.coverage_selector import _embed_segments
+    from ..services.keyword_evidence import judge_pieces
+    vectors = _embed_segments(segments, embedder)
+    if vectors is None:
+        return None
+    encode = lambda texts: embedder.encode(list(texts), show_progress_bar=False)
+    return judge_pieces(segments, keywords, vectors, encode, titles=titles, rivals=rivals, typical=typical)
+
+
 async def _measure_keyword_capacity(video_ids: List[str], keywords: List[str]) -> Optional[Dict]:
     """
     Seconds of the selected videos that discuss the keywords, or None when that
@@ -573,7 +657,8 @@ async def _measure_keyword_capacity(video_ids: List[str], keywords: List[str]) -
     the pipeline applies the same limit once it has the transcripts.
     """
     ids = list(dict.fromkeys(extract_video_id(v) for v in video_ids))
-    key = (tuple(sorted(ids)), tuple(k.casefold() for k in keywords))
+    # The rule is part of the key: switching rules must not serve old measurements.
+    key = (tuple(sorted(ids)), tuple(k.casefold() for k in keywords), _keyword_rule())
     if key in _KEYWORD_CAPACITY_CACHE:
         return _KEYWORD_CAPACITY_CACHE[key]
     async with _KEYWORD_CAPACITY_LOCK:
@@ -588,6 +673,8 @@ async def _measure_keyword_capacity_uncached(ids: List[str], keywords: List[str]
     )
     if any(not segments_map.get(vid) for vid in ids):
         return None
+    rule = key[2] if len(key) > 2 else _keyword_rule()
+    titles = await _known_titles(ids) if rule != "legacy" else {}
 
     def measure() -> Optional[Dict]:
         from langdetect import detect
@@ -608,6 +695,10 @@ async def _measure_keyword_capacity_uncached(ids: List[str], keywords: List[str]
                 segments_map[vid], vid,
                 settings.SEGMENT_MIN_SECONDS, settings.SEGMENT_MAX_SECONDS, embedder,
             ))
+        if rule != "legacy":
+            from ..services.keyword_capacity import capacity_from_evidence
+            evidence = _judge_keywords(segments, keywords, embedder, titles)
+            return capacity_from_evidence(segments, keywords, evidence) if evidence is not None else None
         vectors = _embed_segments(segments, embedder)
         if vectors is None:
             return None
@@ -642,13 +733,16 @@ def _keyword_capacity_payload(keywords: List[str], capacity: Optional[Dict]) -> 
         }
     seconds = float(capacity["seconds"])
     allowed = lengths_keyword_can_fill(seconds, list(DURATION_PROFILES))
+    status_by_keyword = {item["keyword"]: item["status"] for item in capacity.get("coverage") or []}
     return {
         "status": "measured" if allowed else ("too_little" if seconds > 0 else "not_found"),
         "keyword_seconds": round(seconds, 1),
         "keyword_duration_label": format_duration(seconds) if seconds else None,
         "keywords": [
             {"keyword": k, "seconds": capacity["per_keyword"].get(k, 0.0),
-             "found": capacity["per_keyword"].get(k, 0.0) > 0}
+             "found": capacity["per_keyword"].get(k, 0.0) > 0,
+             "status": status_by_keyword.get(k) or (
+                 "found" if capacity["per_keyword"].get(k, 0.0) > 0 else "not_found")}
             for k in keywords
         ],
         "allowed_durations": allowed,
@@ -706,10 +800,12 @@ async def get_keyword_capacity(
     create_merge_job re-checks it and the pipeline enforces it again.
     """
     ids = list(dict.fromkeys(v.strip() for v in (video_ids or "").split(",") if v.strip()))
-    terms = _clean_keywords((keywords or "").split(","))[:30]
+    terms = _validated_keywords((keywords or "").split(","))
     if not ids or not terms:
         raise HTTPException(400, "At least one video_id and one keyword are required")
     _enforce_source_limit(len(ids), "keyword")
+    if _keyword_rule() != "legacy":
+        await _known_titles(ids, _user.get("sub"))   # stores missing titles before the shared measurement reads them
     return _keyword_capacity_payload(terms, await _measure_keyword_capacity(ids, terms))
 
 
@@ -812,6 +908,7 @@ async def create_merge_job(
             "message": "One or more video links or IDs are not valid YouTube videos.",
             "invalid_video_ids": malformed[:5],
         })
+    _validated_keywords(_semantic_intent_terms(request))
 
     # Do not hard-reject a non-English caption transcript at create-time.
     # The implementation may still normalize it to canonical English via the
@@ -880,6 +977,8 @@ async def create_merge_job(
     # same limit after it has fetched them.
     keyword_terms = _semantic_intent_terms(request)
     if keyword_terms:
+        keyword_terms = _validated_keywords(keyword_terms)
+    if keyword_terms:
         # The picker has normally measured this already, so the answer is cached.
         # When it has not, creating the job must not hang on a measurement that
         # can take a minute: it carries on in the background and counts as unknown.
@@ -912,6 +1011,7 @@ async def create_merge_job(
         highlight_duration_seconds=reel_seconds,
         style=request.style,
         summary_scope=intent["summary_scope"],
+        keyword_rule_version=_keyword_rule() if keyword_terms else None,
         source_scope=intent["source_scope"],
         # Older clients send no origin; a keyword-scoped request can only come from Keyword search.
         origin=request.origin or ("keyword" if intent["summary_scope"] == "keyword" else None),
@@ -1145,6 +1245,7 @@ async def get_job_status(
         summary_query=job_data.get("summary_query"),
         query=job_data.get("query"),
         selected_keywords=job_data.get("selected_keywords", []),
+        keyword_coverage=job_data.get("keyword_coverage") or [],
         stage_timings_seconds=job_data.get("stage_timings_seconds", {}),
         active_source=job_data.get("active_source"),
         elapsed_seconds=job_data.get("elapsed_seconds"),
@@ -1416,6 +1517,7 @@ async def get_job_result(
         "summary_query": job_data.get("summary_query"),
         "query": job_data.get("query"),
         "selected_keywords": job_data.get("selected_keywords", []),
+        "keyword_coverage": job_data.get("keyword_coverage") or [],
         # Actual selected/rendered reel length — available as soon as the
         # video is, independent of the target duration requested.
         "video_duration_seconds": round(video_duration_seconds, 1),
@@ -2185,6 +2287,55 @@ def _keyword_evidence_matches(keywords, scores, text, threshold=0.65):
             if float(score) >= threshold or keyword.casefold() in folded_text]
 
 
+class KeywordNotFoundError(Exception):
+    """None of the requested keywords has evidence in the selected videos."""
+
+    def __init__(self, keywords):
+        self.keywords = list(keywords)
+        named = ", ".join(f"“{k}”" for k in self.keywords)
+        super().__init__(f"The selected videos do not talk about {named}. Try another keyword or other videos.")
+
+
+def _with_every_keyword(selected, pieces, keywords, evidence, material):
+    """Every keyword with evidence keeps at least its strongest piece.
+
+    The picker optimises the whole set and can leave a thinly covered keyword
+    out. Its best piece replaces the weakest piece of the keyword that holds the
+    most selected time, so the length stays the same.
+    """
+    chosen = list(selected)
+    position = {id(piece): index for index, piece in enumerate(pieces)}
+    for item in material.get("coverage") or []:
+        keyword = item["keyword"]
+        if item["status"] == "not_found":
+            continue
+        if any(keyword in (getattr(piece, "keyword_matches", ()) or ()) for piece in chosen):
+            continue
+        k = keywords.index(keyword)
+        rows = [i for i in material["matched_indices"]
+                if evidence.owner[i] == keyword or keyword in evidence.matches[i] or keyword in evidence.near_miss[i]]
+        if not rows:
+            continue
+        best = pieces[max(rows, key=lambda i: (int(evidence.mentions[i, k]), float(evidence.margins[i, k])))]
+        if item["status"] == "weak":
+            best.keyword_matches = list(dict.fromkeys(list(best.keyword_matches or []) + [keyword]))
+        if any(piece is best for piece in chosen):
+            continue
+        held: Dict[str, float] = {}
+        for piece in chosen:
+            owner = evidence.owner[position[id(piece)]] if id(piece) in position else None
+            held[owner] = held.get(owner, 0.0) + piece.duration
+        richest = max(held, key=held.get) if held else None
+        drop = [piece for piece in chosen
+                if id(piece) in position and evidence.owner[position[id(piece)]] == richest]
+        if drop and len(chosen) > 1:
+            chosen.remove(min(drop, key=lambda piece: float(evidence.margins[position[id(piece)]].max())))
+        chosen.append(best)
+        print(f"[Semantic] Keyword {keyword!r} had no selected clip; added its strongest piece "
+              f"{best.video_id}@{best.start_time:.0f}s ({item['status']})")
+    return sorted(chosen, key=lambda piece: (piece.video_id, piece.start_time))
+
+
 async def run_semantic_selection(
     job,
     raw_segments: Dict[str, list],
@@ -2370,13 +2521,44 @@ async def run_semantic_selection(
     # candidate generator; this stage filters/canonicalises and adds unit labels.
     intent_text = " ".join(keywords).strip()
 
+    # Without the full-transcript pass, "what the videos are about" is the
+    # average meaning of all their segments, not only the keyword's matches.
+    if summary_embedding is None and keywords:
+        segment_vectors = [s.embedding for s in global_segments if getattr(s, "embedding", None) is not None]
+        if segment_vectors:
+            import numpy as np
+            summary_embedding = np.mean(np.asarray(segment_vectors, dtype=float), axis=0)
+
     # Keyword jobs choose from the material that is about the keyword, and are
     # no longer than that material. Before this, relevance was one weight among
     # several and a real 5-minute "sensitivity" summary kept 1 on-keyword clip in 8
     # although the lecture had 6. Title jobs never enter this branch.
     candidate_segments = global_segments
     keyword_material = None
-    if policy.keyword_objective and query_embedding is not None:
+    keyword_evidence = None
+    keyword_rule = _keyword_rule(job)
+    if policy.keyword_objective and keywords and embedder is not None and keyword_rule != "legacy":
+        from ..services.keyword_capacity import capacity_from_evidence
+        titles = await _known_titles(list(raw_segments), getattr(job, "user_id", None))
+        keyword_evidence = await asyncio.to_thread(_judge_keywords, global_segments, keywords, embedder, titles)
+        if keyword_evidence is None:
+            raise RuntimeError("Keyword matching needs the embedding model, which is unavailable.")
+        keyword_material = capacity_from_evidence(global_segments, keywords, keyword_evidence)
+        for index, segment in enumerate(global_segments):
+            segment.keyword_matches = list(keyword_evidence.matches[index])
+            segment.keyword_owner = keyword_evidence.owner[index]
+        if not keyword_material["matched_indices"]:
+            # Never fall back to the whole video: that is a summary of something else.
+            raise KeywordNotFoundError(keywords)
+        candidate_segments = [global_segments[i] for i in keyword_material["matched_indices"]]
+        budget = min(budget, float(keyword_material["seconds"]))
+        print(
+            f"[Semantic] Keyword material ({keyword_rule}): {keyword_material['seconds']:.0f}s in "
+            f"{len(candidate_segments)}/{len(global_segments)} segments -> budget {budget:.0f}s; "
+            f"coverage {[(c['keyword'], c['status']) for c in keyword_material['coverage']]}; "
+            f"rivals {keyword_evidence.rivals[:12]}"
+        )
+    elif policy.keyword_objective and query_embedding is not None:
         from ..services.coverage_selector import _embed_segments
         from ..services.keyword_capacity import keyword_scores, measure_keyword_capacity
         vectors = await asyncio.to_thread(_embed_segments, global_segments, embedder)
@@ -2443,7 +2625,12 @@ async def run_semantic_selection(
             # no-evidence E2E flow (for example, ML clips "covered" quantum
             # chromodynamics).  Keep query relevance for ranking unchanged,
             # but make the user-facing coverage claim fail closed.
-            seg.keyword_matches = _keyword_evidence_matches(keywords, scores, seg.text)
+            if keyword_evidence is None:
+                seg.keyword_matches = _keyword_evidence_matches(keywords, scores, seg.text)
+
+    if keyword_evidence is not None:
+        result.segments = _with_every_keyword(
+            result.segments, global_segments, keywords, keyword_evidence, keyword_material)
 
     if result.segments:
         baselines.append(result.baseline_similarity)
@@ -2542,7 +2729,23 @@ async def run_semantic_selection(
     )
     post_reconciliation_duration = sum(s.duration for s in all_selected)
     keyword_evidence_preserved = 0
-    if query_embedding is not None:
+    if keyword_evidence is not None:
+        # Clips were widened and filled after judging: judge the final clips again,
+        # against the same rival topics, so a label never outlives its evidence.
+        await asyncio.to_thread(_embed_like_segmenter, all_selected, embedder)
+        final = await asyncio.to_thread(
+            _judge_keywords, all_selected, keywords, embedder,
+            await _known_titles(list(raw_segments), getattr(job, "user_id", None)), keyword_evidence.rivals,
+            keyword_evidence.typical,
+        )
+        for index, segment in enumerate(all_selected):
+            before = set(getattr(segment, "keyword_matches", ()) or ())
+            segment.keyword_matches = list(final.matches[index]) if final is not None else list(before)
+            segment.keyword_scores = {
+                keyword: float(final.margins[index, k]) for k, keyword in enumerate(keywords)
+            } if final is not None else {}
+            keyword_evidence_preserved += len(before & set(segment.keyword_matches))
+    elif query_embedding is not None:
         import numpy as np
         q = np.atleast_2d(query_embedding)
         q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-9)
@@ -2705,6 +2908,7 @@ async def run_semantic_selection(
         "content_type": content_type_result.content_type,
         "content_type_confidence": content_type_result.confidence,
         "keyword_seconds": keyword_material["seconds"] if keyword_material else None,
+        "keyword_coverage": (keyword_material or {}).get("coverage"),
     }
 
 
@@ -3000,6 +3204,36 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
         except Exception as e:
             print(f"[WARN] Language detection skipped: {e}")
 
+        # A keyword summary over several videos leaves out a video it cannot read
+        # and says so, instead of failing for all of them. Title summaries keep
+        # the terminal gate below.
+        _skipped_language_note = None
+        if (untranslated_langs and _semantic_intent_terms(job)
+                and len(untranslated_langs) < len(transcripts)):
+            skipped = list(untranslated_langs)
+            for vid in skipped:
+                transcripts.pop(vid, None)
+                raw_segments.pop(vid, None)
+            kept = list(transcripts)
+            _skipped_language_note = (
+                f"{len(skipped)} of {len(skipped) + len(kept)} videos could not be translated into "
+                f"English and {'was' if len(skipped) == 1 else 'were'} left out. "
+                f"This summary uses the other {len(kept)}."
+            )
+            print(f"[Merge] Keyword job {job_id}: skipping untranslated sources {skipped}; using {kept}")
+            job.requested_video_ids = list(job.requested_video_ids or job.video_ids)
+            job.used_video_ids = kept
+            job.video_ids = kept
+            await jobs_collection.update_one(
+                {"job_id": job_id},
+                {"$set": {"used_video_ids": kept, "video_ids": kept,
+                          "requested_video_ids": job.requested_video_ids,
+                          "warning": _skipped_language_note,
+                          "skipped_sources": [{"source_id": v, "reason": "UNSUPPORTED_TRANSCRIPT_LANGUAGE",
+                                               "detected_language": untranslated_langs[v]} for v in skipped]}},
+            )
+            untranslated_langs = {}
+
         # English-only capability gate. This is terminal: no vector indexing,
         # semantic segmentation, concept extraction, BGE selection, or media
         # rendering may run after rejection.
@@ -3179,6 +3413,22 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
 
         selection_bias_fusion = None
 
+        # Fetch the source videos while the clips are chosen: the download is
+        # the slowest step and needs nothing from the choice.
+        early_download_task = None
+        if not _language_abort and job.generate_video and not settings.SEPARATE_OUTPUT_WORKERS_ENABLED:
+            from ..services.video_service import get_video_service
+            early_ids = list(raw_segments.keys())
+            early_download_task = asyncio.create_task(timed_stage("download_cache", get_video_service().download_videos(
+                early_ids,
+                job_id=job_id,
+                source_duration_seconds=sum(_source_duration(raw_segments.get(v, [])) for v in early_ids),
+            )))
+            # A job that fails before awaiting it must not hide the download's error.
+            early_download_task.add_done_callback(
+                lambda t: t.cancelled() or not t.exception() or logger.error(
+                    "Early video download for job %s failed: %s", job_id, t.exception()))
+
         if not _language_abort:
             # STAGE 2: Fusion / Analysis (15-25%)
             await update_status(
@@ -3205,7 +3455,8 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
             # latency without adding a user-supplied relevance target.
             fusion_engine = await asyncio.to_thread(get_fusion_engine)
             needs_selection_bias = (
-                getattr(job, "summary_scope", None) == "keyword"
+                settings.KEYWORD_TRANSCRIPT_FUSION
+                and getattr(job, "summary_scope", None) == "keyword"
                 and bool(
                     getattr(job, "summary_query", None)
                     or getattr(job, "query", None)
@@ -3249,7 +3500,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
             video_path = None
             audio_path = None
             subtitle_path = None
-            job_warning = None
+            job_warning = _skipped_language_note
             highlight_segments_result = []
             keyframes_extracted = {}
             job_concepts = []
@@ -3319,7 +3570,9 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                 )
 
                 download_task = None
-                if not use_output_workers:
+                if not use_output_workers and early_download_task is not None:
+                    download_task = early_download_task
+                elif not use_output_workers:
                     download_task = asyncio.create_task(
                         timed_stage("download_cache", video_svc.download_videos(
                             unique_video_ids,
@@ -3355,8 +3608,8 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
 
                 if isinstance(dl_result, Exception):
                     raise dl_result
-                video_paths = dl_result
-                
+                video_paths = {v: p for v, p in (dl_result or {}).items() if v in unique_video_ids}
+
                 if not video_paths and not use_output_workers:
                     raise Exception("Could not download any source videos")
 
@@ -3369,8 +3622,10 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                             f"[Semantic] Integration error in run_semantic_selection — "
                             f"semantic path is broken, NOT falling back to legacy: {sem_result}"
                         ) from sem_result
+                    elif isinstance(sem_result, KeywordNotFoundError):
+                        raise sem_result
                     elif isinstance(sem_result, Exception):
-                        if len(unique_video_ids) > 1:
+                        if len(unique_video_ids) > 1 or _semantic_intent_terms(job):
                             raise RuntimeError(f"Multi-video semantic selection failed: {sem_result}") from sem_result
                         print(f"[Semantic] Pipeline failed with operational error: {sem_result}")
                         import traceback
@@ -3396,6 +3651,10 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                     content_type = semantic.get("content_type", "explanatory")
                     content_type_confidence = float(semantic.get("content_type_confidence", 0.0))
                     all_highlights = list(highlight_segments_result)
+                    if semantic.get("keyword_coverage"):
+                        job.keyword_coverage = semantic["keyword_coverage"]
+                        await jobs_collection.update_one(
+                            {"job_id": job_id}, {"$set": {"keyword_coverage": job.keyword_coverage}})
                     # Create lets a job through while the keyword's material is
                     # still unmeasured; the selection then caps it, and says so.
                     length_note = _keyword_length_note(
@@ -3405,8 +3664,9 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                     if length_note:
                         job_warning = (job_warning + " | " + length_note) if job_warning else length_note
                 else:
-                    if settings.ENABLE_SEMANTIC_SELECTION and len(unique_video_ids) > 1:
-                        raise RuntimeError("Multi-video semantic selection returned no complete clips")
+                    if settings.ENABLE_SEMANTIC_SELECTION and (len(unique_video_ids) > 1 or _semantic_intent_terms(job)):
+                        # A keyword summary is never rebuilt from the whole video.
+                        raise RuntimeError("Semantic selection returned no complete clips")
                     if settings.ENABLE_SEMANTIC_SELECTION:
                         print("[Semantic] No usable selection — running legacy scorer")
                     all_highlights = await _legacy_select_highlights(
@@ -3445,7 +3705,13 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                     job_warning = (job_warning + " | " + w_msg) if job_warning else w_msg
                     print(f"[Video] {w_msg}")
 
+            except KeywordNotFoundError:
+                raise
             except Exception as e:
+                if _semantic_intent_terms(job) and _keyword_rule(job) != "legacy":
+                    # The written summary is built from the selected clips; without
+                    # them it would summarise the whole video instead of the keyword.
+                    raise
                 video_error = True
                 w_msg = f"Video selection failed: {e}"
                 job_warning = (job_warning + " | " + w_msg) if job_warning else w_msg
@@ -3948,6 +4214,12 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                 )
                 if content_type == "narrative" and rich_output.summary:
                     summary_text = rich_output.summary
+                if job.keyword_coverage and _keyword_rule(job) != "legacy" and highlight_segments_result:
+                    from ..models.job import ChapterInfo
+                    from ..services.content_intelligence import keyword_chapters
+                    by_keyword = keyword_chapters(summary_text, job.keyword_coverage, highlight_segments_result)
+                    if by_keyword:
+                        rich_output.chapters = [ChapterInfo(**chapter) for chapter in by_keyword]
                 if enriched_topics:
                     # Preserve the selected-evidence BGE clusters.  Content-plan
                     # labels only fill gaps after the cluster labels have been

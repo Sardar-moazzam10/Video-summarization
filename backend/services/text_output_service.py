@@ -41,16 +41,11 @@ def build_evidence_matrix(manifest: EvidenceManifest) -> dict:
         by_source[segment.video_id].append(segment.segment_id)
         for concept in segment.concepts:
             by_concept[concept].append(segment.segment_id)
-        score_by_keyword = {
-            key.casefold(): float(value)
-            for key, value in segment.keyword_scores.items()
-        }
         matched_keywords = {item.casefold() for item in segment.keyword_matches}
         for keyword in manifest.intent.keywords:
-            normalized_keyword = keyword.casefold()
-            score = score_by_keyword.get(normalized_keyword, 0.0)
-            lexical = keyword.casefold() in segment.text.casefold()
-            if lexical or score >= 0.65 or normalized_keyword in matched_keywords:
+            # The clip's labels come from the pipeline's one keyword rule; a second
+            # rule here would file clips under keywords the selection rejected.
+            if keyword.casefold() in matched_keywords:
                 by_keyword[keyword].append(segment.segment_id)
 
     return {

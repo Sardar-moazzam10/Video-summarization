@@ -5,7 +5,7 @@ Production-ready settings with security
 from pydantic_settings import BaseSettings
 from pydantic import Field, model_validator
 from functools import lru_cache
-from typing import List, Optional
+from typing import List, Literal, Optional
 import os
 import secrets
 
@@ -153,6 +153,8 @@ class Settings(BaseSettings):
     WHISPER_CHUNK_SECONDS: float = 60.0
     WHISPER_CHUNK_OVERLAP_SECONDS: float = 1.0
     WHISPER_AUDIO_DOWNLOAD_TIMEOUT_SECONDS: float = 180.0
+    # Source videos fetched at once for one job. 1 = one after another.
+    MAX_PARALLEL_DOWNLOADS: int = Field(default=2, ge=1, le=6)
     # Maximum audio duration (seconds) eligible for CPU Whisper speech-to-text.
     # Videos longer than 20 minutes (1200s) on CPU exceed the 15-minute deadline;
     # skipping Whisper prevents hanging CPU cores for 15 minutes before an abort.
@@ -194,6 +196,14 @@ class Settings(BaseSettings):
     # concept extraction -> submodular budgeted selection. Set false to fall
     # back to the legacy top-score clip selection in segment_extractor.py.
     ENABLE_SEMANTIC_SELECTION: bool = True
+    # Keyword summaries: "contrastive" (a piece must beat the videos' other topics,
+    # or say the keyword) or "legacy" (cosine >= 0.65 or exact phrase). Each job
+    # keeps the rule it was created with, so switching back affects new jobs only.
+    KEYWORD_EVIDENCE_RULE: Literal["contrastive", "legacy"] = "contrastive"
+    # True = before choosing clips for a keyword job, also summarise every whole
+    # transcript as the "what is this video about" reference (1-2 min). False =
+    # use the average meaning of the video's own segments, already computed.
+    KEYWORD_TRANSCRIPT_FUSION: bool = False
 
     # Use Ollama for concept extraction.
     #

@@ -32,7 +32,6 @@ os.makedirs(VIDEO_CACHE_DIR, exist_ok=True)
 VIDEO_CACHE_ENABLED = os.getenv("VIDEO_CACHE_ENABLED", "1") == "1"
 VIDEO_CACHE_MAX_SIZE_GB = float(os.getenv("VIDEO_CACHE_MAX_SIZE_GB", "10"))
 VIDEO_CACHE_MAX_AGE_DAYS = int(os.getenv("VIDEO_CACHE_MAX_AGE_DAYS", "30"))
-MAX_PARALLEL_DOWNLOADS = int(os.getenv("MAX_PARALLEL_DOWNLOADS", "2"))
 DOWNLOAD_RETRY_ATTEMPTS = int(os.getenv("DOWNLOAD_RETRY_ATTEMPTS", "3"))
 
 # Resolve binaries — checks .env via pydantic settings, then PATH
@@ -340,6 +339,7 @@ class VideoCacheManager:
                 if os.path.exists(COOKIES_FILE):
                     cmd.extend(["--cookies", COOKIES_FILE])
 
+                attempt_started = time.perf_counter()
                 print(f"\u25b6 Downloading video {video_id} "
                       f"(attempt {attempt}/{DOWNLOAD_RETRY_ATTEMPTS}, "
                       f"timeout={_timeout:.0f}s)...")
@@ -362,7 +362,9 @@ class VideoCacheManager:
                 # Validate download
                 if os.path.exists(output_path) and os.path.getsize(output_path) > 0:
                     fsize_mb = os.path.getsize(output_path) / (1024 * 1024)
-                    print(f"\u2705 Successfully downloaded {video_id} ({fsize_mb:.1f} MB)")
+                    took = time.perf_counter() - attempt_started
+                    print(f"\u2705 Successfully downloaded {video_id} ({fsize_mb:.1f} MB) on attempt "
+                          f"{attempt} in {took:.1f}s ({fsize_mb / max(took, 0.1):.2f} MB/s)")
                     return True
                 else:
                     print(f"\u26a0\ufe0f Download completed but file invalid for {video_id}")
@@ -376,7 +378,8 @@ class VideoCacheManager:
                     time.sleep(wait_time)
             except subprocess.CalledProcessError as e:
                 stderr = e.stderr or ""
-                print(f"\u274c Download attempt {attempt} failed for {video_id}:")
+                print(f"\u274c Download attempt {attempt} failed for {video_id} after "
+                      f"{time.perf_counter() - attempt_started:.1f}s:")
                 print(stderr[:500] if stderr else str(e))
 
                 if attempt < DOWNLOAD_RETRY_ATTEMPTS:

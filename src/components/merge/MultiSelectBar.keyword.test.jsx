@@ -92,3 +92,20 @@ test('names the keywords that were not found beside the ones that were', () => {
   });
   expect(message).toBe('The selected videos say about 7m 37s on “brain”. Not found: “sleep”.');
 });
+
+test('a keyword the videos only mention in passing is not called "not found"', () => {
+  const message = keywordCapacityMessage({
+    status: 'measured',
+    data: {
+      keyword_duration_label: '6m 10s',
+      keywords: [
+        { keyword: 'left join', found: true, status: 'found' },
+        { keyword: 'right join', found: false, status: 'weak' },
+        { keyword: 'cross join', found: false, status: 'not_found' },
+      ],
+    },
+  });
+  expect(message).toBe(
+    'The selected videos say about 6m 10s on “left join”. Only mentioned in passing: “right join”. Not found: “cross join”.',
+  );
+});

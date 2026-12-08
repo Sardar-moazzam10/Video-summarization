@@ -9,7 +9,7 @@ Features:
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Literal
+from typing import Any, Optional, List, Dict, Literal
 from datetime import datetime
 from enum import Enum
 import uuid
@@ -196,6 +196,10 @@ class MergeJob(BaseModel):
     summary_query: Optional[str] = None
     query: Optional[str] = None
     selected_keywords: List[str] = Field(default_factory=list, max_length=30)
+    # The keyword rule this job was created with (None: legacy rule, older jobs).
+    keyword_rule_version: Optional[str] = None
+    # Per keyword: {"keyword", "status": found|weak|not_found, "seconds", "videos"}.
+    keyword_coverage: List[Dict[str, Any]] = Field(default_factory=list)
 
     # Processing results
     highlight_segments: List[Dict] = []
@@ -297,6 +301,7 @@ class MergeJobResponse(BaseModel):
     summary_query: Optional[str] = None
     query: Optional[str] = None
     selected_keywords: List[str] = Field(default_factory=list)
+    keyword_coverage: List[Dict[str, Any]] = Field(default_factory=list)
     stage_timings_seconds: Dict[str, float] = Field(default_factory=dict)
     active_source: Optional[str] = None
     elapsed_seconds: Optional[float] = None

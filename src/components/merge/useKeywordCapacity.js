@@ -44,14 +44,23 @@ export const useKeywordCapacity = (videoIds, keywords, enabled) => {
 export const keywordCapacityMessage = ({ status, data }) => {
   if (!data || status === 'unknown' || status === 'idle' || status === 'checking') return '';
   const all = data.keywords.map((k) => k.keyword);
-  const found = data.keywords.filter((k) => k.found).map((k) => k.keyword);
-  const missing = data.keywords.filter((k) => !k.found).map((k) => k.keyword);
+  // `status` is the server's per-keyword verdict; older responses only carry `found`.
+  const verdict = (k) => k.status || (k.found ? 'found' : 'not_found');
+  const named = (wanted) => data.keywords.filter((k) => verdict(k) === wanted).map((k) => k.keyword);
+  const found = named('found');
+  const weak = named('weak');
+  const missing = named('not_found');
+  const covered = [...found, ...weak];
   if (status === 'not_found') {
     return `The selected videos do not talk about ${quote(all)}. Try another keyword or other videos.`;
   }
   if (status === 'too_little') {
-    return `The selected videos say only ${data.keyword_duration_label} about ${quote(found)}. Try another keyword or add videos.`;
+    return `The selected videos say only ${data.keyword_duration_label} about ${quote(covered)}. Try another keyword or add videos.`;
   }
-  const base = `The selected videos say about ${data.keyword_duration_label} on ${quote(found)}.`;
-  return missing.length ? `${base} Not found: ${quote(missing)}.` : base;
+  const parts = [found.length
+    ? `The selected videos say about ${data.keyword_duration_label} on ${quote(found)}.`
+    : `The selected videos say about ${data.keyword_duration_label} on these keywords.`];
+  if (weak.length) parts.push(`Only mentioned in passing: ${quote(weak)}.`);
+  if (missing.length) parts.push(`Not found: ${quote(missing)}.`);
+  return parts.join(' ');
 };

@@ -137,7 +137,12 @@ export default function ResultLayout({
 
   const keywordCoverage = resultData?.selected_keywords?.length > 0 && (() => {
     const structuredCoverage = resultData?.structured_text_output?.keyword_coverage || [];
-    const coverageByKeyword = new Map(structuredCoverage.map((item) => [item.keyword, item.status]));
+    // keyword_coverage is the job's keyword rule (found / weak / not_found); jobs made
+    // before it only have the structured output's supported / partial / unsupported.
+    const ruleStatus = { found: 'supported', weak: 'weak', not_found: 'unsupported' };
+    const coverageByKeyword = new Map(resultData?.keyword_coverage?.length
+      ? resultData.keyword_coverage.map((item) => [item.keyword, ruleStatus[item.status] || 'unsupported'])
+      : structuredCoverage.map((item) => [item.keyword, item.status]));
     const clips = resultData.highlight_segments || [];
     const covered = new Set(clips.flatMap((clip) => clip.keyword_matches || []));
     // "supported" can rest on a single clip; the count shows how much of the
@@ -150,13 +155,15 @@ export default function ResultLayout({
           const coverage = coverageByKeyword.get(keyword) || (covered.has(keyword) ? 'supported' : 'unsupported');
           return (
             <p key={keyword}>
-              {coverage === 'supported' ? '✓' : coverage === 'partial' ? '◐' : '○'}{' '}
+              {coverage === 'supported' ? '✓' : coverage === 'partial' || coverage === 'weak' ? '◐' : '○'}{' '}
               {keyword}: {clips.length > 0 && coverage !== 'unsupported'
                 ? `${clipsMatching(keyword)} of ${clips.length} selected clips match it — `
                 : ''}{coverage === 'supported'
                 ? 'supported by selected source evidence'
                 : coverage === 'partial'
                 ? 'partially supported by selected source evidence'
+                : coverage === 'weak'
+                ? 'only mentioned in passing in these videos'
                 : 'no meaningful supporting evidence found'}
             </p>
           );

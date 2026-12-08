@@ -24,12 +24,13 @@ Why original audio?
 from .source_media_policy import SOURCE_VIDEO_FORMAT, SOURCE_AUDIO_OPTIONS
 from .acquisition_service import append_event
 import os
-from ..core.config import cookies_look_expired, youtube_cookies_path
+from ..core.config import cookies_look_expired, get_settings, youtube_cookies_path
 import sys
 import shutil
 import importlib.util
 import subprocess
 import tempfile
+import time
 import asyncio
 from typing import List, Dict, Optional, Callable, Awaitable
 from pathlib import Path
@@ -247,17 +248,31 @@ class VideoService:
         else:
             work_dir = tempfile.mkdtemp(prefix="video_dl_")
 
-        for i, vid in enumerate(video_ids):
-            if progress_callback:
-                await progress_callback(f"Downloading video {i + 1}/{len(video_ids)}...")
-            try:
-                path = await self._download_single(vid, work_dir, timeout=_per_video_timeout)
-                if path:
-                    video_paths[vid] = path
-                    print(f"[Video] Downloaded {vid}: {path}")
-            except Exception as e:
-                print(f"[Video] Failed to download {vid}: {e}")
+        gate = asyncio.Semaphore(max(1, int(get_settings().MAX_PARALLEL_DOWNLOADS)))
+        total = len(video_ids)
+        finished = 0
+        if progress_callback:
+            await progress_callback(f"Downloading {total} source video{'s' if total != 1 else ''}...")
 
+        async def fetch(vid: str):
+            nonlocal finished
+            path = None
+            async with gate:
+                started = time.perf_counter()
+                try:
+                    path = await self._download_single(vid, work_dir, timeout=_per_video_timeout)
+                except Exception as e:
+                    print(f"[Video] Failed to download {vid}: {e}")
+                took = time.perf_counter() - started
+            print(f"[Video] {'Downloaded' if path else 'No file for'} {vid} in {took:.1f}s: {path}")
+            finished += 1
+            if progress_callback:
+                await progress_callback(f"Downloaded {finished} of {total} videos...")
+            return vid, path
+
+        for vid, path in await asyncio.gather(*(fetch(v) for v in video_ids)):
+            if path:
+                video_paths[vid] = path
         return video_paths
 
     async def _download_single(

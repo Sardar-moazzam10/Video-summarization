@@ -6,6 +6,7 @@ import './keyword-search.css';
 import { fetchTranscript, searchKeywordInTranscript } from './youtubeTranscript.mjs';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { CONNECTION_ERROR, extractErrorMessage, userSafe } from './utils/apiError.js';
+import { keywordInputProblem, keywordsFromInput } from './utils/keywordInput.js';
 import './VideoCard.css';
 import RightsBadge from './components/rights/RightsBadge.jsx';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
@@ -55,8 +56,7 @@ const formatMatchTime = (seconds) => {
 
 // How many videos to fetch transcripts for at once.
 const TRANSCRIPT_CONCURRENCY = 4;
-const selectedKeywordsFromInput = (value = '') =>
-  [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 30);
+const selectedKeywordsFromInput = (value = '') => keywordsFromInput(value);
 
 export const buildKeywordMergeRequest = (videoIds, durationMinutes, term) => {
   const normalizedTerm = (term || '').trim();
@@ -144,6 +144,11 @@ const SearchByKeywordsPage = () => {
   const runSearch = useCallback(async (searchTerm) => {
     const term = (searchTerm || keyword).trim();
     if (!term) return;
+    const problem = keywordInputProblem(term);
+    if (problem) {
+      setErrorMsg(problem);
+      return;
+    }
     
     if (searchAbortControllerRef.current) {
       searchAbortControllerRef.current.abort();
@@ -445,8 +450,8 @@ const SearchByKeywordsPage = () => {
               <path d="M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" />
             </svg>
             <span>
-              Scans the subtitles of the top 10 YouTube results for your <b>keyword</b>. Looking for a
-              show or a person? Use title search.
+              Scans the subtitles of the top 10 YouTube results for your <b>keyword</b>. More than one
+              topic? Put a comma between them: <b>ci, cd</b>. Looking for a show or a person? Use title search.
             </span>
             <button type="button" onClick={() => navigate('/search-by-title')}>Search by title →</button>
           </div>
