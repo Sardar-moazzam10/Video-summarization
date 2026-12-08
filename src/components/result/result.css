@@ -58,7 +58,7 @@
 .rv-banner p { margin: 0; color: #fde68a; }
 
 /* hero */
-.rv-hero { display: grid; gap: 16px; grid-template-columns: 1fr; }
+.rv-hero { display: grid; gap: 16px; grid-template-columns: 1fr; padding-top: 22px; }
 @container (min-width: 980px) { .rv-hero.has-video { grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); align-items: stretch; } }
 .rv-player { position: relative; border-radius: 16px; overflow: hidden; background: #000; border: 1px solid var(--rv-line); }
 .rv-player video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }

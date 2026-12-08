@@ -111,16 +111,16 @@ export function parseIntent(message, { resultCount = 0, hasJob = false, maxSourc
     // On an open summary with nothing searched, "summarize it" is a question about that video.
     if (hasJob && resultCount === 0 && kind === 'summarize') return askIntent(`ask ${text}`, hasJob);
     if (resultCount === 0) {
-      return { type: 'clarify', message: `Search for videos first, for example “search neural networks”, then tell me which ones to ${kind === 'reel' ? 'make a reel from' : 'summarize'}.` };
+      return { type: 'clarify', message: `Search for videos first, for example “search neural networks”, then tell me which ones to ${kind === 'reel' ? 'make a short from' : 'summarize'}.` };
     }
     const { minutes, rest } = readMinutes(text);
     if (minutes !== null && !DURATIONS.includes(minutes)) {
       return { type: 'clarify', message: `I can make ${DURATIONS.slice(0, -1).join(', ')} or ${DURATIONS[DURATIONS.length - 1]} minute summaries. Which one?` };
     }
     const picked = readPicks(rest, resultCount);
-    if (!picked) return { type: 'clarify', message: `Which video? Say a number from the list, like “${kind === 'reel' ? 'make a reel from' : 'summarize'} 2”.` };
+    if (!picked) return { type: 'clarify', message: `Which video? Say a number from the list, like “${kind === 'reel' ? 'make a short from' : 'summarize'} 2”.` };
     if (picked.error) return { type: 'clarify', message: picked.error };
-    if (kind === 'reel' && picked.picks.length > 1) return { type: 'clarify', message: 'A reel comes from one video. Which one?' };
+    if (kind === 'reel' && picked.picks.length > 1) return { type: 'clarify', message: 'A short comes from one video. Which one?' };
     if (picked.picks.length > maxSources) {
       return { type: 'clarify', message: `There are ${resultCount} results and I can combine up to ${maxSources}. Say which ones, for example “summarize 1, 2 and 3”.` };
     }

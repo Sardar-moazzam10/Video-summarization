@@ -21,7 +21,7 @@ describe('ReelPreviewModal', () => {
     const { container } = render(
       <ReelPreviewModal isOpen onClose={() => {}} reelData={reelData} API_BASE_URL="http://x" />
     );
-    const dialog = screen.getByRole('dialog', { name: 'Reel preview' });
+    const dialog = screen.getByRole('dialog', { name: 'Short preview' });
     expect(container.contains(dialog)).toBe(false);
     const overlay = dialog.parentElement;
     expect(overlay.parentElement).toBe(document.body);

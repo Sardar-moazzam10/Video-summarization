@@ -155,7 +155,6 @@ export default function AppShell({ children }) {
           <nav className="vfs-nav" aria-label="Pages">
             {menu.map(([group, items]) => (
               <div key={group} className="vfs-group" role="group" aria-label={group}>
-                <div className="vfs-grp">{group}</div>
                 {items.map((it) => {
                   const active = isItemActive(it, pathname);
                   return (

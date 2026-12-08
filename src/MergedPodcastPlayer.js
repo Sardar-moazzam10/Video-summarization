@@ -13,7 +13,7 @@ import { ORIGINS } from './panel_pages/libraryModel.js';
 
 // The page each kind of job is started from (the job's stored origin).
 const ORIGIN_PAGES = {
-  search: '/search-by-title', keyword: '/search-by-keywords', discover: '/suggested-podcasts', reels: '/reels',
+  search: '/search-by-title', keyword: '/search-by-keywords', discover: '/suggested-podcasts', reels: '/shorts',
 };
 
 const LANGUAGE_NAMES = { hi: "Hindi", en: "English", ar: "Arabic", zh: "Chinese", es: "Spanish", fr: "French" };

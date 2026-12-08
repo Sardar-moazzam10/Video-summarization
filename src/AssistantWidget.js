@@ -23,11 +23,11 @@ export const KNOWLEDGE_BASE = {
   // ── OVERVIEW ──────────────────────────────────────
   "What does VidFusion do?": {
     answer:
-      "VidFusion turns long YouTube videos into short, usable results. You search for videos, pick 1 to 5 of them, choose a length, and get:\n\n• A written summary with key points, chapters and quotes\n• A highlight video made from clips of the original videos\n• Answers to your questions about the video (the Ask the video tab)\n• Downloads such as TXT, PDF, video and audio, when the source allows them\n\nYou can also cut a vertical reel from a video on the Reels page.",
+      "VidFusion turns long YouTube videos into short, usable results. You search for videos, pick 1 to 5 of them, choose a length, and get:\n\n• A written summary with key points, chapters and quotes\n• A highlight video made from clips of the original videos\n• Answers to your questions about the video (the Ask the video tab)\n• Downloads such as TXT, PDF, video and audio, when the source allows them\n\nYou can also cut vertical shorts from a video on the Shorts page.",
     followUps: [
       "How do I get started?",
       "What output durations are available?",
-      "How do I make a reel?",
+      "How do I make a short?",
     ],
   },
 
@@ -49,7 +49,7 @@ export const KNOWLEDGE_BASE = {
     followUps: [
       "What output durations are available?",
       "When should I select multiple videos?",
-      "How do I make a reel?",
+      "How do I make a short?",
     ],
   },
 
@@ -129,8 +129,8 @@ export const KNOWLEDGE_BASE = {
   },
 
   // ── REELS ─────────────────────────────────────────
-  "How do I make a reel?": {
-    answer: "Open **Reels** in the sidebar. There are two ways:\n\n• **Search a video** on that page and click **Get reels**. VidFusion finds its strongest moments and opens them in the reel studio.\n• **Pick a summary you already made** from \"Make a reel from a summary\".\n\nIn the studio you choose a moment and render a vertical short for Shorts, Reels or TikTok. Finished reels are saved under **My reels**. The video must be longer than 5 minutes.",
+  "How do I make a short?": {
+    answer: "Open **Shorts** in the sidebar. There are two ways:\n\n• **Search a topic** on that page, pick a video and click **Get shorts**. VidFusion finds its strongest moments.\n• **Pick a summary you already made** from \"Make a short from a summary\".\n\nThen choose a moment, watch it, and create a vertical short with the video's own sound. Finished shorts are saved under **My shorts**. The video needs captions and at least a minute of speech.",
     followUps: [
       "How do I find videos?",
       "What can I download?",
@@ -215,10 +215,10 @@ export const KNOWLEDGE_BASE = {
 };
 
 const AGENT_WELCOME =
-  "Hi! I can do the work for you. Try:\n\n• **search** neural networks\n• **keyword search** python, decorators\n• then **summarize 1 and 2 in 10 min**, or **make a reel from 3**\n\nI always ask before starting anything.";
+  "Hi! I can do the work for you. Try:\n\n• **search** neural networks\n• **keyword search** python, decorators\n• then **summarize 1 and 2 in 10 min**, or **make a short from 3**\n\nI always ask before starting anything.";
 
 const AGENT_HELP =
-  "I can search videos, search by keywords, summarize the ones you pick, and make a reel from one. Start with “search <topic>”. For questions about the app, tap one of the suggestions below.";
+  "I can search videos, search by keywords, summarize the ones you pick, and make a short from one. Start with “search <topic>”. For questions about the app, tap one of the suggestions below.";
 
 const DEFAULT_MINUTES = 10;
 
@@ -354,7 +354,7 @@ const AssistantWidget = () => {
       say({
         role: 'bot',
         source,
-        text: `Here ${items.length === 1 ? 'is the video' : `are ${items.length} videos`} for “${term}”. Say what to do, for example “summarize 1 and 2 in 10 min” or “make a reel from 3”.`,
+        text: `Here ${items.length === 1 ? 'is the video' : `are ${items.length} videos`} for “${term}”. Say what to do, for example “summarize 1 and 2 in 10 min” or “make a short from 3”.`,
         results: items,
       });
     } catch (err) {
@@ -378,7 +378,7 @@ const AssistantWidget = () => {
     if (intent.type === 'reel') {
       const [video] = chosen;
       if (video.durationSeconds !== null && video.durationSeconds <= REEL_SUMMARY_MINUTES * 60) {
-        say({ role: 'bot', text: `“${video.title}” is too short for a reel. It needs a video longer than ${REEL_SUMMARY_MINUTES} minutes.` });
+        say({ role: 'bot', text: `“${video.title}” is too short to make shorts from. It needs a video longer than ${REEL_SUMMARY_MINUTES} minutes.` });
         return;
       }
       setPending({ kind: 'reel', chosen, minutes: REEL_SUMMARY_MINUTES, source });
@@ -446,7 +446,7 @@ const AssistantWidget = () => {
     const action = pending;
     setPending(null);
     setWorking(true);
-    say({ role: 'bot', text: action.kind === 'reel' ? 'Starting your reel…' : 'Starting your summary…' });
+    say({ role: 'bot', text: action.kind === 'reel' ? 'Starting your short…' : 'Starting your summary…' });
     try {
       const videoIds = action.chosen.map((v) => v.id);
       const outcome = action.kind === 'reel'
@@ -456,11 +456,11 @@ const AssistantWidget = () => {
         say({ role: 'bot', text: outcome.error });
         return;
       }
-      say({ role: 'bot', text: action.kind === 'reel' ? 'Done. Opening the reel studio.' : 'Started. Opening your summary, which keeps working in the background.' });
+      say({ role: 'bot', text: action.kind === 'reel' ? 'Done. Opening your shorts.' : 'Started. Opening your summary, which keeps working in the background.' });
       setIsFullscreen(false);
       const keywordQuery = action.kind === 'summarize' && action.source.mode === 'keywords' ? { state: { query: action.source.term } } : undefined;
       setResults(null);
-      navigate(action.kind === 'reel' ? `/reels/${outcome.jobId}` : `/merged-player/${outcome.jobId}`, keywordQuery);
+      navigate(action.kind === 'reel' ? `/shorts/${outcome.jobId}` : `/merged-player/${outcome.jobId}`, keywordQuery);
     } catch (err) {
       console.error('Agent: starting the job failed:', err);
       say({ role: 'bot', text: 'Could not start. Please try again.' });
@@ -525,7 +525,7 @@ const AssistantWidget = () => {
                           <span>{v.channel}{v.durationSeconds !== null ? ` · ${clock(v.durationSeconds)}` : ''}</span>
                           <div className="assistant-result-actions">
                             <button type="button" disabled={working} onClick={() => pickResult('summarize', msg.source, n + 1)}>Summarize</button>
-                            <button type="button" disabled={working} onClick={() => pickResult('reel', msg.source, n + 1)}>Make a reel</button>
+                            <button type="button" disabled={working} onClick={() => pickResult('reel', msg.source, n + 1)}>Make a short</button>
                           </div>
                         </div>
                       </li>
@@ -545,7 +545,7 @@ const AssistantWidget = () => {
               <div className="assistant-confirm" role="group" aria-label="Confirm">
                 <p>
                   {pending.kind === 'reel'
-                    ? <>Make a reel from <b>{pending.chosen[0].title}</b>?</>
+                    ? <>Make a short from <b>{pending.chosen[0].title}</b>?</>
                     : <>Summarize {pending.chosen.length === 1 ? <b>{pending.chosen[0].title}</b> : <b>{pending.chosen.length} videos</b>}?</>}
                 </p>
                 {pending.chosen.length > 1 && (
@@ -576,7 +576,7 @@ const AssistantWidget = () => {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Search, summarize, make a reel…"
+                placeholder="Search, summarize, make a short…"
                 maxLength={300}
                 disabled={working}
                 aria-label="Message the assistant"

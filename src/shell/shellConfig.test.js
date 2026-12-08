@@ -5,7 +5,7 @@ import {
 describe('isPlatformPath', () => {
   test.each([
     '/search-by-title', '/search-by-keywords', '/search/machine%20learning', '/transcript-viewer/abc',
-    '/suggested-podcasts', '/merged-player/123', '/video-player/abc', '/reels',
+    '/suggested-podcasts', '/merged-player/123', '/video-player/abc', '/shorts', '/reels',
     '/account-info', '/security', '/history', '/admin-stats', '/admin-users', '/admin-history',
   ])('%s is inside the shell', (path) => expect(isPlatformPath(path)).toBe(true));
 

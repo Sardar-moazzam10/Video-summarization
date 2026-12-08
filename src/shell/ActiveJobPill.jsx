@@ -30,7 +30,7 @@ export default function ActiveJobPill() {
   }, []);
 
   const jobId = job?.id;
-  const onOwnPage = Boolean(jobId) && (pathname === `/merged-player/${jobId}` || pathname === `/reels/${jobId}`);
+  const onOwnPage = Boolean(jobId) && (pathname === `/merged-player/${jobId}` || pathname === `/shorts/${jobId}`);
   const view = { state: job?.state || 'checking', percent: job?.percent || 0 };
   const finished = view.state === 'done' || view.state === 'failed';
 

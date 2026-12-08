@@ -28,7 +28,7 @@ const renderWidget = (path = '/search-by-title') => render(
     <AssistantWidget />
     <Routes>
       <Route path="/merged-player/:id" element={<p>summary page</p>} />
-      <Route path="/reels/:id" element={<p>reel page</p>} />
+      <Route path="/shorts/:id" element={<p>reel page</p>} />
       <Route path="*" element={<p>other page</p>} />
     </Routes>
   </MemoryRouter>
@@ -107,7 +107,7 @@ test('a reel from a video that is too short is refused before any job', async ()
   say('search x');
   await screen.findByText('Short clip');
   say('make a reel from 3');
-  expect(await screen.findByText(/too short for a reel/)).toBeInTheDocument();
+  expect(await screen.findByText(/too short to make shorts from/)).toBeInTheDocument();
   expect(actions.startReel).not.toHaveBeenCalled();
 });
 
@@ -175,7 +175,7 @@ describe('help answers', () => {
   test('chat is described as available, and Reels has an answer', () => {
     expect(KNOWLEDGE_BASE['Can I chat with the video?'].answer).toMatch(/Ask the video/);
     expect(KNOWLEDGE_BASE['Can I chat with the video?'].answer).not.toMatch(/unavailable/i);
-    expect(KNOWLEDGE_BASE['How do I make a reel?'].answer).toMatch(/\*\*Reels\*\*/);
+    expect(KNOWLEDGE_BASE['How do I make a short?'].answer).toMatch(/\*\*Shorts\*\*/);
   });
 });
 
@@ -417,7 +417,7 @@ describe('ask history and route', () => {
     expect(actions.askVideo.mock.calls[1][0].history).toEqual([]);
   });
 
-  test.each(['/merged-player', '/merged-player/x/extra', '/reels/x'])('%s is not an open summary', async (path) => {
+  test.each(['/merged-player', '/merged-player/x/extra', '/shorts/x'])('%s is not an open summary', async (path) => {
     renderWidget(path);
     open();
     say('what is a neuron?');

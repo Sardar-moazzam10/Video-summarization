@@ -48,7 +48,7 @@ const PHRASES = [
   'Into Minutes of Knowledge',
 ];
 const SUMMARY_MINUTES = [5, 10, 15, 20, 30];
-const DEMO_STATUS = ['Reading transcripts', 'Picking moments', 'Writing summary', 'Cutting reel', 'Ready'];
+const DEMO_STATUS = ['Reading transcripts', 'Picking moments', 'Writing summary', 'Cutting shorts', 'Ready'];
 
 const TLDR =
   'AI is basically trying to simulate with a computer something that would match or exceed human intelligence. Unsupervised learning is kind of like walking into a room full of people and figuring out which ones are introverts versus extroverts based on their behavior patterns.';
@@ -280,10 +280,14 @@ function Hero({ cta }) {
   );
 }
 
+// One card per source video, and neighbours never share a subject, so nothing
+// looks repeated before the loop restarts. Keep the loop longer than a wide
+// screen (about 2,900px here) or both copies of a card show at once.
 const MARQUEE = [
-  ['rl.jpg', 'Video'], ['rl-reel.jpg', 'Reel', true], ['search-2.jpg', 'Summary'], ['robot.jpg', 'Video'],
-  ['person-reel.jpg', 'Reel', true], ['person-wide.jpg', 'Video'], ['env.jpg', 'Summary'], ['search-3.jpg', 'Merge'],
-  ['rl-reel.jpg', 'Reel', true], ['search-1.jpg', 'Summary'],
+  ['strip-cicd-1.jpg', 'Summary'], ['strip-talk-1.jpg', 'Short', true], ['strip-ml-1.jpg', 'Video'], ['strip-sql.jpg', 'Merge'],
+  ['strip-queue-1.jpg', 'Video'], ['strip-talk-2.jpg', 'Short', true], ['strip-network.jpg', 'Summary'], ['strip-backprop.jpg', 'Video'],
+  ['strip-career.jpg', 'Summary'], ['strip-lecture.jpg', 'Short', true], ['strip-cicd-2.jpg', 'Merge'], ['strip-ml-2.jpg', 'Video'],
+  ['strip-queue-2.jpg', 'Summary'], ['strip-talk-3.jpg', 'Short', true],
 ];
 
 function Marquee() {
@@ -466,11 +470,11 @@ function Outputs() {
         </div>
       </div>
     )],
-    ['Reels', 'Vertical clips with captions', (
+    ['Shorts', 'Vertical clips with captions', (
       <div key="r" className={cx('row')} style={{ justifyContent: 'center', gap: 18, flexWrap: 'wrap' }}>
         <Phone src={img('rl-reel.jpg')} cap="Agent learns through trial and error" />
         <Phone src={img('person-reel.jpg')} />
-        <Phone src={img('rl-reel.jpg')} cap="Trial and error" />
+        <Phone src={img('reel-talk.jpg')} />
       </div>
     )],
     ['Voice', 'Original audio or a narrator', (

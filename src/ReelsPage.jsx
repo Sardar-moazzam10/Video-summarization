@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
-import { fetchVideos } from './youtubeApi.js';
+import { fetchRecommended, fetchVideos } from './youtubeApi.js';
 import { extractErrorMessage, userSafe } from './utils/apiError.js';
 import useSessionState, { clearSessionState } from './utils/useSessionState.js';
 import SearchBar from './SearchBar.js';
@@ -12,18 +12,18 @@ import { deleteSummary } from './utils/deleteSummary.js';
 import './panel_pages/library.css';
 import './reels-page.css';
 
-// The reel is cut from a summary job; this is the shortest (fastest) summary the pipeline makes.
-const REEL_SUMMARY_MINUTES = 5;
+// A video needs at least this much speech to hold a moment worth cutting (the server enforces it).
+const MIN_VIDEO_SECONDS = 60;
 // Preview links are signed for 15 minutes; reload the list before reusing an older one.
 const TOKEN_FRESH_MS = 10 * 60 * 1000;
+const REFRESH_MS = 4000;
 
 const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
 const clock = (seconds) => {
   const s = Math.max(0, Math.round(seconds || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-// A summary must be shorter than its source, so a video of 5 minutes or less cannot start one.
-const tooShort = (v) => Number.isFinite(v?.duration_seconds) && v.duration_seconds <= REEL_SUMMARY_MINUTES * 60;
+const tooShort = (v) => Number.isFinite(v?.duration_seconds) && v.duration_seconds < MIN_VIDEO_SECONDS;
 
 async function getJson(path, signal) {
   const res = await authenticatedFetch(`${API_BASE_URL}${path}`, { signal });
@@ -56,7 +56,7 @@ export default function ReelsPage() {
       const items = await fetchVideos(text, { includeRights: true });
       setResults(items.filter((v) => idOf(v)).slice(0, 8));
     } catch (err) {
-      console.error('Reel search failed:', err);
+      console.error('Shorts search failed:', err);
       setResults(null);
       setSearchError(err?.message || 'Search failed. Please try again.');
     } finally {
@@ -69,39 +69,46 @@ export default function ReelsPage() {
     setStarting(videoId);
     setSearchError('');
     try {
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge`, {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/reel/shorts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // Only a search the user typed steers the picks; a suggested video has none.
         body: JSON.stringify({
-          video_ids: [videoId],
-          target_duration_minutes: REEL_SUMMARY_MINUTES,
-          generate_audio: false,
-          generate_video: true,
-          summary_scope: 'overall',
-          source_scope: 'single',
-          origin: 'reels',
-          discovery_query: query.trim() || undefined,
+          video_id: videoId,
+          query: results ? query.trim().slice(0, 120) : '',
+          title: (video.snippet?.title || '').slice(0, 200),
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.job_id) {
+      if (res.ok && data.set_id) {
         // The search has done its job; the page opens fresh next time.
         clearSearch();
-        navigate(`/reels/${data.job_id}`);
+        navigate(`/shorts/${data.set_id}`);
         return;
       }
       setSearchError(extractErrorMessage(data, 'Could not start. Please try again.'));
     } catch (err) {
-      console.error('Could not start the reel job:', err);
+      console.error('Could not start the shorts job:', err);
       setSearchError('Connection error. Check that you are online and try again.');
     } finally {
       setStarting('');
     }
   };
 
-  // --- my reels + summaries a reel can be cut from ---
+  // Videos the server already holds, shown before the first search so the page never opens empty.
+  const [ideas, setIdeas] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    fetchRecommended('search').then((data) => {
+      if (alive) setIdeas((data?.items || []).filter((v) => idOf(v)).slice(0, 4));
+    });
+    return () => { alive = false; };
+  }, []);
+
+  // --- my shorts + summaries a short can be cut from ---
   const [reels, setReels] = useState([]);
   const [sources, setSources] = useState([]);
+  const [picked, setPicked] = useState([]);
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const loadedAt = useRef(0);
   const [preview, setPreview] = useState(null);
@@ -109,18 +116,28 @@ export default function ReelsPage() {
   const [deleteError, setDeleteError] = useState('');
   const [sourceError, setSourceError] = useState('');
 
-  const load = useCallback(async (signal) => {
-    setStatus('loading');
+  const load = useCallback(async (signal, quiet = false) => {
+    if (!quiet) setStatus('loading');
     try {
-      const [mine, from] = await Promise.all([getJson('/api/v1/reel/mine', signal), getJson('/api/v1/reel/sources', signal)]);
+      const [mine, from, sets] = await Promise.all([
+        getJson('/api/v1/reel/mine', signal),
+        // A quiet refresh is only waiting for a short or a pick; the summaries have not changed.
+        quiet ? null : getJson('/api/v1/reel/sources', signal),
+        // The page works without this list, so its failure does not take the page down.
+        getJson('/api/v1/reel/shorts', signal).catch((err) => {
+          if (!signal?.aborted) console.warn('Could not load the videos already picked:', err);
+          return { sets: [] };
+        }),
+      ]);
       setReels(mine.reels || []);
-      setSources(from.sources || []);
+      if (from) setSources(from.sources || []);
+      setPicked(sets.sets || []);
       loadedAt.current = Date.now();
       setStatus('ready');
       return mine.reels || [];
     } catch (err) {
       if (signal?.aborted) return [];
-      console.error('Could not load reels:', err);
+      console.error('Could not load shorts:', err);
       setStatus('error');
       return [];
     }
@@ -132,12 +149,21 @@ export default function ReelsPage() {
     return () => controller.abort();
   }, [load]);
 
+  // While a short or a pick is still being made, look again so it turns up without a reload.
+  const waiting = reels.some((r) => r.status === 'rendering') || picked.some((s) => s.status === 'picking');
+  useEffect(() => {
+    if (!waiting || status !== 'ready') return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => load(controller.signal, true), REFRESH_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [waiting, status, reels, picked, load]);
+
   const reelKey = (r) => `${r.job_id}:${r.reel_id}`;
 
   const openReel = async (reel) => {
     let current = reel;
     if (Date.now() - loadedAt.current > TOKEN_FRESH_MS) {
-      const fresh = await load();
+      const fresh = await load(undefined, true);
       current = fresh.find((r) => reelKey(r) === reelKey(reel));
       if (!current) return;
     }
@@ -151,8 +177,8 @@ export default function ReelsPage() {
       if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
       setReels((prev) => prev.filter((r) => reelKey(r) !== reelKey(reel)));
     } catch (err) {
-      console.error('Could not delete the reel:', err);
-      setDeleteError('Could not delete that reel. Please try again.');
+      console.error('Could not delete the short:', err);
+      setDeleteError('Could not delete that short. Please try again.');
     } finally {
       setConfirming('');
     }
@@ -172,78 +198,117 @@ export default function ReelsPage() {
     }
   };
 
+  const step = starting ? 3 : results ? 2 : 1;
+  const shown = results || (searching ? null : ideas);
+
+  const videoCard = (video) => {
+    const videoId = idOf(video);
+    const short = tooShort(video);
+    const busy = starting === videoId;
+    return (
+      <li key={videoId} className={`vf-sh-card${short ? ' is-off' : ''}`}>
+        <div className="vf-sh-thumb">
+          {thumbUrl(videoId) && <img src={thumbUrl(videoId)} alt="" loading="lazy" />}
+          {Number.isFinite(video.duration_seconds) && <span className="vf-sh-len">{clock(video.duration_seconds)}</span>}
+          {short && <span className="vf-sh-flag">Needs a video of at least a minute</span>}
+        </div>
+        <div className="vf-sh-body">
+          <h3>{video.snippet?.title}</h3>
+          <p>{video.snippet?.channelTitle}</p>
+        </div>
+        <button
+          type="button"
+          className="vf-sh-get"
+          onClick={() => getReels(video)}
+          disabled={short || Boolean(starting)}
+          aria-label={`Get shorts from ${video.snippet?.title}`}
+        >
+          {busy ? <span className="vf-sr-spin" aria-hidden="true" /> : <ShellIcon name="reel" size={18} />}
+          {busy ? 'Starting…' : 'Get shorts'}
+        </button>
+      </li>
+    );
+  };
+
   return (
     <div className="vf-lib vf-rp">
-      <header className="vf-lib-head">
-        <div>
-          <h1>Reels</h1>
-          <p>Turn the best moment of any video into a vertical short for Shorts, Reels and TikTok.</p>
+      {/* 1. Search a topic, pick a video */}
+      <section className="vf-sh-hero" aria-labelledby="vf-sh-h">
+        <div className="vf-sh-hero-top">
+          <div>
+            <h1 id="vf-sh-h">Shorts</h1>
+            <p>Search a topic, pick a video, get its best moments as vertical shorts.</p>
+          </div>
+          <ol className="vf-sh-steps" aria-label="How it works">
+            {[['search', 'Search'], ['film', 'Pick a video'], ['reel', 'Get shorts']].map(([icon, label], i) => (
+              <li key={label} className={i + 1 === step ? 'is-now' : i + 1 < step ? 'is-done' : ''} aria-current={i + 1 === step ? 'step' : undefined}>
+                <span><ShellIcon name={icon} size={18} /></span>{label}
+              </li>
+            ))}
+          </ol>
         </div>
-      </header>
-
-      {/* 1. From any video */}
-      <section className="vf-rp-make" aria-labelledby="vf-rp-make-h">
-        <h2 id="vf-rp-make-h" className="vf-rp-h">Get reels from a video</h2>
-        <p className="vf-rp-sub">Search a video. We find its strongest moments and open them in the reel studio.</p>
-        <SearchBar initialQuery={query} busy={searching} placeholder="Search a YouTube video…" onSearch={runSearch} onClear={clearSearch} />
-
+        <SearchBar initialQuery={query} busy={searching} placeholder="Search any topic, for example CI/CD pipeline" onSearch={runSearch} onClear={clearSearch} />
         {searchError && <p className="vf-rp-error" role="alert">{searchError}</p>}
-
-        {searching && !results && (
-          <ul className="vf-rp-results" aria-hidden="true">
-            {Array.from({ length: 3 }, (_, i) => <li key={i} className="vf-rp-row vf-rp-row--skel"><div /><span /><span /></li>)}
-          </ul>
-        )}
-
-        {results && results.length === 0 && !searching && (
-          <p className="vf-rp-empty">No videos found for “{query}”. Try different words.</p>
-        )}
-
-        {results && results.length > 0 && (
-          <ul className="vf-rp-results" aria-label="Search results">
-            {results.map((video) => {
-              const videoId = idOf(video);
-              const short = tooShort(video);
-              return (
-                <li key={videoId} className="vf-rp-row">
-                  <div className="vf-rp-thumb">
-                    {thumbUrl(videoId) && <img src={thumbUrl(videoId)} alt="" loading="lazy" />}
-                    {Number.isFinite(video.duration_seconds) && <span>{clock(video.duration_seconds)}</span>}
-                  </div>
-                  <div className="vf-rp-info">
-                    <h3>{video.snippet?.title}</h3>
-                    <p>{video.snippet?.channelTitle}</p>
-                    {short && <p className="vf-rp-note">Needs a video longer than {REEL_SUMMARY_MINUTES} minutes.</p>}
-                  </div>
-                  <button
-                    type="button"
-                    className="vf-lib-new vf-rp-get"
-                    onClick={() => getReels(video)}
-                    disabled={short || Boolean(starting)}
-                    aria-label={`Get reels from ${video.snippet?.title}`}
-                  >
-                    {starting === videoId ? <span className="vf-sr-spin" aria-hidden="true" /> : <ShellIcon name="reel" size={18} />}
-                    {starting === videoId ? 'Starting…' : 'Get reels'}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
       </section>
+
+      {searching && !results && (
+        <ul className="vf-sh-grid" aria-hidden="true">
+          {Array.from({ length: 4 }, (_, i) => <li key={i} className="vf-sh-card vf-sh-card--skel"><div /><span /><span /></li>)}
+        </ul>
+      )}
+
+      {results && results.length === 0 && !searching && (
+        <div className="vf-sh-none">
+          <div className="vf-lib-state-ic"><ShellIcon name="search" size={28} /></div>
+          <p>No videos found for “{query}”. Try different words.</p>
+        </div>
+      )}
+
+      {shown && shown.length > 0 && (
+        <section className="vf-lib-group vf-sh-results" aria-labelledby="vf-sh-res-h">
+          <h2 id="vf-sh-res-h" className="vf-lib-gh">
+            {results ? <>Videos for “{query}”</> : 'Start with one of these'}
+            {results && <span>{results.length}</span>}
+          </h2>
+          <ul className="vf-sh-grid" aria-label={results ? 'Search results' : 'Suggested videos'}>
+            {shown.map(videoCard)}
+          </ul>
+        </section>
+      )}
+
+      {status === 'ready' && picked.length > 0 && (
+        <section className="vf-lib-group" aria-labelledby="vf-sh-picked-h">
+          <h2 id="vf-sh-picked-h" className="vf-lib-gh">Carry on with a video<span>{picked.length}</span></h2>
+          <ul className="vf-sh-picked">
+            {picked.map((set) => (
+              <li key={set.set_id}>
+                <Link to={`/shorts/${set.set_id}`} className="vf-sh-pick" aria-label={`Open the moments of ${set.title || 'this video'}`}>
+                  <span className="vf-sh-pick-img">
+                    {thumbUrl(set.video_id) && <img src={thumbUrl(set.video_id)} alt="" loading="lazy" />}
+                    <span className={`vf-sh-pick-n${set.status === 'picking' ? ' is-busy' : ''}`}>
+                      {set.status === 'picking' ? 'Finding…' : `${set.moment_count} moment${set.moment_count === 1 ? '' : 's'}`}
+                    </span>
+                  </span>
+                  <span className="vf-sh-pick-t">{set.title || 'Untitled video'}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {status === 'error' && (
         <div className="vf-lib-state" role="alert">
-          <h2>We couldn’t load your reels</h2>
+          <h2>We couldn’t load your shorts</h2>
           <p>Check your connection and try again.</p>
           <button type="button" className="vf-lib-new" onClick={() => load()}><ShellIcon name="retry" size={18} />Try again</button>
         </div>
       )}
 
-      {/* 2. My reels */}
+      {/* 2. My shorts */}
       {status !== 'error' && (
         <section className="vf-lib-group" aria-labelledby="vf-rp-mine-h">
-          <h2 id="vf-rp-mine-h" className="vf-lib-gh">My reels{status === 'ready' && <span>{reels.length}</span>}</h2>
+          <h2 id="vf-rp-mine-h" className="vf-lib-gh">My shorts{status === 'ready' && <span>{reels.filter((r) => r.status !== 'rendering').length}</span>}</h2>
           {deleteError && <p className="vf-rp-error" role="alert">{deleteError}</p>}
           {status === 'loading' && (
             <ul className="vf-rp-grid" aria-hidden="true">
@@ -251,13 +316,29 @@ export default function ReelsPage() {
             </ul>
           )}
           {status === 'ready' && reels.length === 0 && (
-            <p className="vf-rp-empty">No reels yet. Search a video above, or pick one of your summaries below.</p>
+            <div className="vf-sh-blank">
+              <div className="vf-sh-ghosts" aria-hidden="true"><i /><i><ShellIcon name="play" size={18} /></i><i /></div>
+              <p>Your shorts will appear here.</p>
+            </div>
           )}
           {status === 'ready' && reels.length > 0 && (
             <ul className="vf-rp-grid">
               {reels.map((reel) => {
                 const key = reelKey(reel);
                 return (
+                  reel.status === 'rendering' ? (
+                    <li key={key} className="vf-rp-reel vf-rp-reel--making">
+                      <div className="vf-rp-play" role="status">
+                        {thumbUrl(reel.video_id) && <img src={thumbUrl(reel.video_id)} alt="" loading="lazy" />}
+                        <span className="vf-rp-shade" />
+                        <span className="vf-rp-playic"><span className="vf-sr-spin" aria-hidden="true" /></span>
+                        <span className="vf-rp-cap">
+                          <b>{reel.title || reel.source_title}</b>
+                          <small>Being made…</small>
+                        </span>
+                      </div>
+                    </li>
+                  ) : (
                   <li key={key} className="vf-rp-reel">
                     <button type="button" className="vf-rp-play" onClick={() => openReel(reel)} aria-label={`Play ${reel.title}`}>
                       {thumbUrl(reel.video_id) && <img src={thumbUrl(reel.video_id)} alt="" loading="lazy" />}
@@ -265,8 +346,8 @@ export default function ReelsPage() {
                       <span className="vf-rp-playic"><ShellIcon name="play" size={20} /></span>
                       <span className="vf-rp-dur">{clock(reel.duration_seconds)}</span>
                       <span className="vf-rp-cap">
-                        <b>{reel.source_title || reel.title}</b>
-                        <small>{reel.source_title ? `${reel.title} · ` : ''}{reel.audio_mode === 'voiceover' ? 'AI narrator' : 'Original audio'} · {timeAgo(reel.created_at)}</small>
+                        <b>{reel.title || reel.source_title}</b>
+                        <small>{reel.title && reel.source_title ? `${reel.source_title} · ` : ''}{reel.audio_mode === 'voiceover' ? 'AI narrator · ' : ''}{timeAgo(reel.created_at)}</small>
                       </span>
                     </button>
                     {confirming === key ? (
@@ -280,6 +361,7 @@ export default function ReelsPage() {
                       </button>
                     )}
                   </li>
+                  )
                 );
               })}
             </ul>
@@ -290,14 +372,14 @@ export default function ReelsPage() {
       {/* 3. From a summary I already have */}
       {status === 'ready' && sources.length > 0 && (
         <section className="vf-lib-group" aria-labelledby="vf-rp-src-h">
-          <h2 id="vf-rp-src-h" className="vf-lib-gh">Make a reel from a summary<span>{sources.length}</span></h2>
+          <h2 id="vf-rp-src-h" className="vf-lib-gh">Make shorts from a summary<span>{sources.length}</span></h2>
           {sourceError && <p className="vf-rp-error" role="alert">{sourceError}</p>}
           <ul className="vf-lib-grid">
             {sources.map((source) => {
               const thumbs = source.video_ids.map(thumbUrl).filter(Boolean).slice(0, 3);
               return (
                 <li key={source.job_id} className="vf-lib-card">
-                  <Link className="vf-lib-open" to={`/reels/${source.job_id}`} aria-label={`Make a reel from ${source.title}`}>
+                  <Link className="vf-lib-open" to={`/shorts/${source.job_id}`} aria-label={`Make shorts from ${source.title}`}>
                     <div className="vf-lib-media">
                       {thumbs.length ? (
                         <div className={`vf-lib-thumbs vf-lib-thumbs--${thumbs.length}`} aria-hidden="true">
@@ -306,7 +388,7 @@ export default function ReelsPage() {
                       ) : (
                         <div className="vf-lib-ph vf-lib-ph--watch" aria-hidden="true"><ShellIcon name="reel" size={34} /></div>
                       )}
-                      <span className="vf-lib-tag vf-lib-tag--watch">Make a reel</span>
+                      <span className="vf-lib-tag vf-lib-tag--watch">Make shorts</span>
                     </div>
                     <div className="vf-lib-body">
                       <h3 className="vf-lib-title">{source.title}</h3>

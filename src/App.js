@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import './App.css';
 import PublicHeader from './components/site/PublicHeader.jsx';
 import LandingPage from './landing/LandingPage.jsx';
@@ -40,6 +40,8 @@ const AboutPage = lazy(() => import('./AboutPage.js'));
 
 
 // Redirect user/admin to their correct dashboard
+const ReelsRedirect = () => <Navigate to={`/shorts/${encodeURIComponent(useParams().jobId || '')}`} replace />;
+
 const RoleRedirect = () => {
   const navigate = useNavigate();
   useEffect(() => {
@@ -134,8 +136,11 @@ const App = () => {
         <Route path="/transcript-viewer" element={<ProtectedRoute allowedRoles={['user', 'admin']}><TranscriptViewer /></ProtectedRoute>} />
         <Route path="/transcript-viewer/:videoId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><TranscriptViewer /></ProtectedRoute>} />
         <Route path="/suggested-podcasts" element={<ProtectedRoute allowedRoles={['user', 'admin']}><SuggestedPodcastsPage /></ProtectedRoute>} />
-        <Route path="/reels" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelsPage /></ProtectedRoute>} />
-        <Route path="/reels/:jobId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelStudioPage /></ProtectedRoute>} />
+        <Route path="/shorts" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelsPage /></ProtectedRoute>} />
+        <Route path="/shorts/:jobId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><ReelStudioPage /></ProtectedRoute>} />
+        {/* The page was called Reels; saved links keep working. */}
+        <Route path="/reels" element={<Navigate to="/shorts" replace />} />
+        <Route path="/reels/:jobId" element={<ReelsRedirect />} />
         <Route path="/video-player" element={<ProtectedRoute allowedRoles={['user', 'admin']}><VideoPlayerPage /></ProtectedRoute>} />
         <Route path="/video-player/:videoId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><VideoPlayerPage /></ProtectedRoute>} />
         <Route path="/merged-player/:mergeId" element={<ProtectedRoute allowedRoles={['user', 'admin']}><MergedPodcastPlayer /></ProtectedRoute>} />

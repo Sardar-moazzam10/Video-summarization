@@ -1,9 +1,8 @@
 // Pure helpers for the Library: turn raw history rows into display cards.
 
-const YT_ID = /^[\w-]{11}$/;
+import { thumbUrl } from '../utils/thumbs.js';
 
-// Only well-formed YouTube ids become image URLs; anything else gets the gradient fallback.
-export const thumbUrl = (videoId) => (YT_ID.test(videoId || '') ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : null);
+export { thumbUrl };
 
 // MongoDB returns naive ISO datetimes that are UTC; without a suffix browsers read them as local.
 export const parseTimestamp = (value) => {
@@ -26,7 +25,7 @@ export const timeAgo = (value, now = new Date()) => {
 
 export const TYPES = {
   merge: { label: 'Summary', filter: 'Summaries' },
-  reel: { label: 'Reel', filter: 'Reels' },
+  reel: { label: 'Short', filter: 'Shorts' },
   search: { label: 'Search', filter: 'Searches' },
   watch: { label: 'Watched', filter: 'Watched' },
   'transcript-view': { label: 'Transcript', filter: 'Transcripts' },
@@ -35,8 +34,8 @@ export const TYPES = {
 export const FILTERS = ['all', 'merge', 'reel', 'search', 'watch', 'transcript-view'];
 
 // The page an item was started from. Items saved before this was recorded have none.
-export const ORIGINS = { search: 'Search', keyword: 'Keyword search', discover: 'Discover', reels: 'Reels' };
-// Reels are a type of item (the Reels filter above), so they are not offered again as an origin.
+export const ORIGINS = { search: 'Search', keyword: 'Keyword search', discover: 'Discover', reels: 'Shorts' };
+// Shorts are a type of item (the Shorts filter above), so they are not offered again as an origin.
 export const ORIGIN_FILTERS = ['any', 'search', 'keyword', 'discover'];
 
 // A rendered reel (from /reel/mine) as a library item.
@@ -60,7 +59,7 @@ export const toCard = (item) => {
     title = item.title || `Summary of ${plural(n, 'video')}`;
     meta = [plural(n, 'video'), origin && ORIGINS[origin], item.query && `“${item.query}”`].filter(Boolean).join(' · ');
   } else if (type === 'reel') {
-    title = item.source_title || item.title || 'Reel';
+    title = item.source_title || item.title || 'Short';
     meta = [item.source_title && item.title, item.audio_mode === 'voiceover' ? 'AI narrator' : 'Original audio']
       .filter(Boolean).join(' · ');
   } else if (type === 'search') {

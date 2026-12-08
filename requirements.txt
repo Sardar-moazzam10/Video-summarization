@@ -38,9 +38,6 @@ scenedetect[opencv]>=0.6.4
 # --- Language Detection ---
 langdetect>=1.0.9
 
-# --- Voice (FREE) ---
-edge-tts>=6.1.0
-
 # --- Audio Analysis (podcast highlight scoring) ---
 librosa>=0.10.0        # audio energy scoring: replaces CLIP for single-speaker podcast content
 

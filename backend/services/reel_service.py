@@ -1,24 +1,18 @@
 """
 VidFusion Reel Studio Service.
-Generates 9:16 vertical shorts/reels with blurred canvas, license verification,
-and optional EdgeTTS neural voiceovers.
+Generates 9:16 vertical shorts with a blurred canvas and license verification.
+A short always carries the source video's own audio.
 """
 import asyncio
 import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Any, Optional
-import edge_tts
+from typing import Dict, List, Any, Optional, Tuple
 
-VOICE_MAP = {
-    "en": "en-US-GuyNeural",
-    "en-female": "en-US-JennyNeural",
-    "ur": "ur-PK-UzmaNeural",
-    "ur-male": "ur-PK-AsadNeural",
-    "hi": "hi-IN-SwaraNeural",
-    "hi-male": "hi-IN-MadhurNeural",
-}
+# The only audio a short can have. Kept in the reel id ("moment_0_original") so
+# files and gallery records made before the narrator was removed keep their names.
+AUDIO_MODE = "original"
 
 
 # Split-blur 9:16 canvas. scale rewrites SAR to preserve the source DAR; without
@@ -28,6 +22,97 @@ REEL_FILTER_COMPLEX = (
     "[0:v]scale=720:-1,setsar=1[fg];"
     "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]"
 )
+
+
+# Filling the screen crops a 16:9 picture to its middle third and enlarges it, so a
+# picked moment is fetched at up to 1080p (summaries use 360p, too soft for this).
+# Same audio rule as source_media_policy: the original track before any dub.
+SHORT_VIDEO_FORMAT = (
+    "bestvideo[height<=1080][ext=mp4]+bestaudio[language_preference>=10]/"
+    "best[height<=1080][ext=mp4][language_preference>=10]/"
+    "bestvideo[height<=1080][ext=mp4]+bestaudio/"
+    "best[height<=1080][ext=mp4]/best[ext=mp4]/best"
+)
+MOMENT_DOWNLOAD_TIMEOUT = 180.0
+RENDER_TIMEOUT = 180.0
+
+FRAMINGS = ("fit", "fill")
+# Where the kept part of the picture sits when filling the screen: 0 left, 50 centre, 100 right.
+FOCUS_STEPS = (0, 25, 50, 75, 100)
+CAPTION_WORDS = 4
+CAPTION_CHARS = 24
+
+_ASS_HEADER = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 1280
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Arial,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,5,2,2,50,50,300,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+
+def reel_id_for(candidate_id: str, framing: str = "fit", focus: int = 50, captions: bool = False) -> str:
+    """One file per moment and look. The plain look keeps the name shorts had before the looks existed."""
+    reel_id = f"{candidate_id}_{AUDIO_MODE}"
+    if framing == "fill":
+        reel_id += f"_fill{focus}"
+    if captions:
+        reel_id += "_cc"
+    return reel_id
+
+
+def video_filter(framing: str = "fit", focus: int = 50, captions_file: Optional[str] = None) -> str:
+    """The ffmpeg filter graph ending in [v]: blurred bars or a full-screen crop, then captions."""
+    if framing == "fill":
+        graph = (
+            "[0:v]scale=720:1280:force_original_aspect_ratio=increase,"
+            f"crop=720:1280:(iw-720)*{focus / 100:.2f}:(ih-1280)/2,setsar=1[v]"
+        )
+    else:
+        graph = REEL_FILTER_COMPLEX
+    if captions_file:
+        graph = graph[:-len("[v]")] + f"[plain];[plain]subtitles={captions_file}[v]"
+    return graph
+
+
+def _ass_time(seconds: float) -> str:
+    cs = max(0, int(round(seconds * 100)))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def build_captions(captions: List[Dict[str, Any]], duration: float) -> str:
+    """
+    An ASS subtitle file for a short: each caption line shown a few words at a time,
+    for the share of the line's time those words take.
+    """
+    events = []
+    for line in captions:
+        words = str(line.get("text") or "").split()
+        start, end = float(line.get("start") or 0.0), min(float(line.get("end") or 0.0), duration)
+        if not words or end <= start:
+            continue
+        groups, current = [], []
+        for word in words:
+            if current and (len(current) >= CAPTION_WORDS or len(" ".join(current + [word])) > CAPTION_CHARS):
+                groups.append(current)
+                current = []
+            current.append(word)
+        groups.append(current)
+        at = start
+        for group in groups:
+            until = at + (end - start) * len(group) / len(words)
+            # Braces and backslashes are ASS control characters; a caption is plain speech.
+            text = " ".join(group).replace("\\", "").replace("{", "(").replace("}", ")")
+            events.append(f"Dialogue: 0,{_ass_time(at)},{_ass_time(until)},Cap,,0,0,0,,{text}")
+            at = until
+    return _ASS_HEADER + "\n".join(events) + "\n"
 
 
 class ReelService:
@@ -40,6 +125,10 @@ class ReelService:
         """
         Extract the top 3-4 viral moments from a completed job's chapters/takeaways.
         """
+        # A set of moments picked straight from one video carries them ready-made.
+        if job_data.get("short_moments") is not None:
+            return list(job_data["short_moments"])
+
         candidates: List[Dict[str, Any]] = []
         rich_output = job_data.get("rich_output") or {}
         chapters = rich_output.get("chapters") or []
@@ -130,27 +219,6 @@ class ReelService:
 
         return candidates
 
-    async def generate_voiceover(self, text: str, voice_lang: str, output_path: str, duration_budget: float = 30.0) -> str:
-        """
-        Generate Studio Neural Voiceover using Edge-TTS with strict word budgeting.
-        """
-        voice = VOICE_MAP.get(voice_lang, VOICE_MAP["en"])
-        
-        # Word budget: ~2.4 words per second to prevent speech overrun
-        max_words = max(15, int(duration_budget * 2.3))
-        words = text.strip().split()
-        if len(words) > max_words:
-            narration_text = " ".join(words[:max_words]).rstrip(",;:-") + "."
-        else:
-            narration_text = text.strip()
-
-        if not narration_text:
-            narration_text = "Here is the key insight from this highlight video."
-
-        comm = edge_tts.Communicate(narration_text, voice)
-        await comm.save(output_path)
-        return output_path
-
     @staticmethod
     def _resolve_source(job_id: str, job_data: Dict[str, Any], candidate: Dict[str, Any]):
         """
@@ -196,18 +264,73 @@ class ReelService:
 
         raise RuntimeError("Source video file is not available on disk.")
 
+    def _download_moment(self, video_id: str, start: float, duration: float, out_path: Path) -> None:
+        """Fetch only the moment's stretch of the video, cut exactly at its start and end."""
+        from video_cache_manager import COOKIES_FILE, FFMPEG_BIN, NODE_BIN, YTDLP_CMD
+        from .source_media_policy import SOURCE_AUDIO_OPTIONS
+
+        cmd = [
+            *YTDLP_CMD,
+            "--ffmpeg-location", FFMPEG_BIN,
+            "--js-runtimes", f"node:{NODE_BIN}",
+            "--remote-components", "ejs:github",
+            "--no-check-certificates",
+            "--socket-timeout", "30",
+            "--retries", "3",
+            *SOURCE_AUDIO_OPTIONS,
+            "-f", SHORT_VIDEO_FORMAT,
+            "--download-sections", f"*{start:.2f}-{start + duration:.2f}",
+            "--force-keyframes-at-cuts",
+            "--merge-output-format", "mp4",
+            "--force-overwrites",
+            "-o", str(out_path),
+            f"https://www.youtube.com/watch?v={video_id}",
+        ]
+        if os.path.exists(COOKIES_FILE):
+            cmd.extend(["--cookies", COOKIES_FILE])
+        proc = subprocess.run(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=MOMENT_DOWNLOAD_TIMEOUT,
+        )
+        if proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
+            err = proc.stderr.decode(errors="replace")[-400:]
+            raise RuntimeError(f"Could not fetch the moment of {video_id}: {err}")
+
+    async def _moment_source(self, candidate: Dict[str, Any]) -> Tuple[str, float, Optional[Path]]:
+        """
+        The file to cut a picked moment from, where the moment starts in it, and the
+        temporary file to remove afterwards.
+        """
+        video_id = candidate["video_id"]
+        start, duration = float(candidate["start_time"]), float(candidate["duration_seconds"])
+        # The whole-video cache holds 360p copies made for summaries: too soft for a short.
+        source_dir = self.output_dir / "src"
+        source_dir.mkdir(parents=True, exist_ok=True)
+        clip = source_dir / f"{video_id}_{candidate['id']}.mp4"
+        try:
+            await asyncio.to_thread(self._download_moment, video_id, start, duration, clip)
+        except BaseException:
+            clip.unlink(missing_ok=True)
+            raise
+        return str(clip), 0.0, clip
+
     async def render_reel(
         self,
         job_id: str,
         job_data: Dict[str, Any],
         candidate_idx: int = 0,
-        audio_mode: str = "original",
-        voice_lang: str = "en",
+        framing: str = "fit",
+        focus: int = 50,
+        captions: bool = False,
+        on_stage=None,
     ) -> Dict[str, Any]:
         """
-        Render a 1080x1920 vertical reel with 9:16 split-blur canvas.
-        Fast, deterministic, and FastStart-enabled.
+        Render a 720x1280 vertical short with the source video's own audio: the whole
+        picture on blurred bars ("fit") or cropped to fill the screen ("fill"), with
+        the moment's captions burned in when asked. `on_stage` is awaited with
+        "fetching" and "rendering" as the work moves on.
         """
+        if framing not in FRAMINGS or focus not in FOCUS_STEPS:
+            raise ValueError("Unknown framing for a short.")
         candidates = self.get_reel_candidates(job_data)
         if not candidates:
             raise RuntimeError("No candidate moments found for this job.")
@@ -217,86 +340,78 @@ class ReelService:
         else:
             candidate = candidates[candidate_idx]
 
-        source_video, start_time = self._resolve_source(job_id, job_data, candidate)
         duration = candidate["duration_seconds"]
+        caption_lines = candidate.get("captions") or [] if captions else []
+        captions = bool(caption_lines)
+        reel_id = reel_id_for(candidate["id"], framing, focus, captions)
+        output_path = str(self.output_dir / f"reel_{job_id}_{reel_id}.mp4")
 
-        reel_filename = f"reel_{job_id}_{candidate['id']}_{audio_mode}.mp4"
-        output_path = str(self.output_dir / reel_filename)
+        temporary: List[Path] = []
+        if on_stage:
+            await on_stage("fetching")
+        if job_data.get("short_moments") is not None:
+            source_video, start_time, clip = await self._moment_source(candidate)
+            temporary.append(clip)
+        else:
+            source_video, start_time = self._resolve_source(job_id, job_data, candidate)
 
-        # Temporary work folder for audio and intermediate files
-        work_dir = Path("audio_cache") / "reels" / f"tmp_{job_id}_{candidate['id']}"
-        work_dir.mkdir(parents=True, exist_ok=True)
-        voiceover_path = str(work_dir / "voiceover.mp3")
+        captions_file = None
+        run_in = None
+        if captions:
+            # ffmpeg reads a subtitle path as filter syntax, where a Windows drive colon breaks
+            # it. Running in the file's folder lets the filter name it without any path.
+            run_in = (self.output_dir / "src").resolve()
+            run_in.mkdir(parents=True, exist_ok=True)
+            captions_file = f"cap_{job_id}_{reel_id}.ass"
+            (run_in / captions_file).write_text(build_captions(caption_lines, float(duration)), encoding="utf-8")
+            temporary.append(run_in / captions_file)
+            source_video, output_path = str(Path(source_video).resolve()), str(Path(output_path).resolve())
+        if on_stage:
+            await on_stage("rendering")
+
+        cmd = [
+            self.ffmpeg, "-y",
+            "-ss", f"{start_time:.3f}",
+            "-i", source_video,
+            "-filter_complex", video_filter(framing, focus, captions_file),
+            "-map", "[v]",
+            "-map", "0:a:0?",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+            "-t", f"{duration:.3f}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-pix_fmt", "yuv420p",
+            "-r", "30",
+            "-movflags", "+faststart",
+            output_path,
+        ]
 
         try:
-            # Step 1: Handle Voiceover if requested
-            has_voiceover = False
-            if audio_mode == "voiceover":
-                script = candidate.get("text") or candidate.get("title") or "Key video highlight summary."
-                await self.generate_voiceover(script, voice_lang, voiceover_path, duration_budget=duration)
-                if os.path.exists(voiceover_path) and os.path.getsize(voiceover_path) > 1000:
-                    has_voiceover = True
-
-            # Step 2: Build FFmpeg 9:16 Filter Graph
-            # Split-blur canvas: ultra-fast silky blurred background + sharp foreground centered
-            filter_complex = REEL_FILTER_COMPLEX
-
-            cmd = [
-                self.ffmpeg, "-y",
-                "-ss", f"{start_time:.3f}",
-                "-i", source_video,
-            ]
-
-            if has_voiceover:
-                cmd.extend(["-i", voiceover_path])
-                cmd.extend([
-                    "-filter_complex", filter_complex,
-                    "-map", "[v]",
-                    "-map", "1:a:0",
-                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-                    "-shortest",
-                ])
-            else:
-                cmd.extend([
-                    "-filter_complex", filter_complex,
-                    "-map", "[v]",
-                    "-map", "0:a:0?",
-                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-                    "-t", f"{duration:.3f}",
-                ])
-
-            cmd.extend([
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                "-pix_fmt", "yuv420p",
-                "-r", "30",
-                "-movflags", "+faststart",
-                output_path,
-            ])
-
-            # Run FFmpeg
             proc = await asyncio.to_thread(
                 subprocess.run, cmd,
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                timeout=120,
+                timeout=RENDER_TIMEOUT, cwd=str(run_in) if run_in else None,
             )
-            if proc.returncode != 0:
-                err = proc.stderr.decode(errors="replace")[-400:]
-                raise RuntimeError(f"Reel rendering failed: {err}")
-
-            return {
-                "reel_id": f"{candidate['id']}_{audio_mode}",
-                "job_id": job_id,
-                "video_url": f"/api/v1/reel/{job_id}/download/{candidate['id']}_{audio_mode}",
-                "candidate": candidate,
-                "audio_mode": audio_mode,
-                "voice_language": voice_lang if has_voiceover else "original",
-                "duration_seconds": duration,
-                "aspect_ratio": "9:16",
-                "safe_to_export": candidate["safe_to_export"],
-            }
-
         finally:
-            shutil.rmtree(work_dir, ignore_errors=True)
+            for path in temporary:
+                path.unlink(missing_ok=True)
+        if proc.returncode != 0:
+            err = proc.stderr.decode(errors="replace")[-400:]
+            raise RuntimeError(f"Reel rendering failed: {err}")
+
+        return {
+            "reel_id": reel_id,
+            "job_id": job_id,
+            "video_url": f"/api/v1/reel/{job_id}/download/{reel_id}",
+            "candidate": candidate,
+            "audio_mode": AUDIO_MODE,
+            "voice_language": "original",
+            "framing": framing,
+            "focus": focus,
+            "captions": captions,
+            "duration_seconds": duration,
+            "aspect_ratio": "9:16",
+            "safe_to_export": candidate["safe_to_export"],
+        }
 
 
 _REEL_SERVICE = ReelService()

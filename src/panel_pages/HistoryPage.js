@@ -183,7 +183,7 @@ export default function HistoryPage() {
     } catch (err) {
       console.error('Could not delete the reel:', err);
       setReels(before);
-      showToast('Could not delete that reel. Please try again.', 'error');
+      showToast('Could not delete that short. Please try again.', 'error');
     }
   };
 

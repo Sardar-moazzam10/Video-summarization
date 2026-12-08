@@ -104,6 +104,20 @@ def test_reel_request_accepts_valid_index():
     assert RenderReelRequest(candidate_idx=3).candidate_idx == 3
 
 
+# ---- shorts keep the source audio: a narrator request is refused ----------
+
+def test_reel_request_refuses_a_narrator():
+    with pytest.raises(ValidationError):
+        RenderReelRequest(candidate_idx=0, audio_mode="voiceover")
+    assert RenderReelRequest(candidate_idx=0, audio_mode="original").audio_mode == "original"
+
+
+def test_reel_service_has_no_narrator():
+    from backend.services import reel_service
+    assert not hasattr(reel_service.ReelService, "generate_voiceover")
+    assert "voice_lang" not in reel_service.ReelService.render_reel.__code__.co_varnames
+
+
 # ---- #2: Whisper hallucinations on non-speech audio -----------------------
 # Fixture values are the real whisper-base stats measured on the QA rain video
 # (hallucinated) and a TED talk (speech). The gate itself is proven separately

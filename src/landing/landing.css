@@ -154,7 +154,7 @@
 .lp-root .lp-save .lp-big em{font-style:normal;color:var(--b3)}
 .lp-root .lp-save .lp-s2{font-size:12px;color:#4ade80;margin-top:2px}
 .lp-root .lp-marq{overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);padding:10px 0;position:relative}
-.lp-root .lp-marq .lp-tr{display:flex;align-items:center;gap:14px;width:max-content;animation:lp-mq 50s linear infinite}
+.lp-root .lp-marq .lp-tr{display:flex;align-items:center;gap:14px;width:max-content;animation:lp-mq 70s linear infinite}
 .lp-root .lp-marq:hover .lp-tr{animation-play-state:paused}
 @keyframes lp-mq{to{transform:translateX(-50%)}}
 .lp-root .lp-mi{width:230px;flex:none;border-radius:14px;overflow:hidden;position:relative;border:1px solid var(--l1)}

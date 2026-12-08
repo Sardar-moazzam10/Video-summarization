@@ -145,7 +145,7 @@ export async function startReel({ videoId, term }) {
       discovery_query: (term || '').trim() || undefined,
     });
     if (res.ok && data.job_id) return { jobId: data.job_id };
-    return { error: extractErrorMessage(data, 'Could not start the reel. Please try again.') };
+    return { error: extractErrorMessage(data, 'Could not start your shorts. Please try again.') };
   } catch (err) {
     console.error('Agent: could not start the reel job:', err);
     return { error: failureMessage(err) };

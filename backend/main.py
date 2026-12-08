@@ -22,6 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 from collections import defaultdict
+import re
 import time
 
 from typing import Optional
@@ -201,6 +202,9 @@ _AUTH_RATE_LIMITED_PATHS = frozenset({
 _MERGE_EXPENSIVE_GET_SUFFIXES = ("/video-durations", "/preflight")
 
 
+# Reads of stored state under /reel/: the user's lists, one pick, one short being made.
+# Starting a pick or a short (POST) and fetching a file (download) still count.
+_REEL_STATE_READ = re.compile(r"^/api/v1/reel/(mine|shorts(/[^/]+)?|[^/]+/render/[^/]+)$")
 _RATE_LIMIT_PRUNE_AT = 1000
 
 
@@ -216,8 +220,14 @@ def request_counts_toward_rate_limit(path: str, method: str) -> bool:
         return False
     if path.startswith("/api/v1/transcript/") and method == "GET":
         return False
+    # Serves a saved file or a redirect; a page of cards asks for dozens at once.
+    if path.startswith("/api/v1/youtube/thumb/") and method == "GET":
+        return False
     if path.startswith("/api/v1/merge/") and method == "GET":
         return path.rstrip("/").endswith(_MERGE_EXPENSIVE_GET_SUFFIXES)
+    # The Shorts pages ask every few seconds how a pick or a short is coming along.
+    if method == "GET" and _REEL_STATE_READ.match(path.rstrip("/")):
+        return False
     return True
 
 

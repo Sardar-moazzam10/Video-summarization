@@ -58,12 +58,10 @@
 .vfs-jump:hover { border-color: var(--vfs-l2); color: #fff; }
 .vfs-kbd { margin-left: auto; font: inherit; font-size: 11px; border: 1px solid var(--vfs-l2); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
 
-.vfs-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.vfs-nav { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .vfs-nav::-webkit-scrollbar { display: none; }
-.vfs-group { display: flex; flex-direction: column; gap: 2px; }
+.vfs-group { display: flex; flex-direction: column; gap: 6px; }
 .vfs-group--end { margin-top: auto; padding-top: 8px; }
-.vfs-grp { font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--vfs-t3); padding: 0 14px; height: 34px; line-height: 40px; overflow: hidden; white-space: nowrap; transition: opacity 0.2s; }
-.vfs--rail .vfs-grp { opacity: 0; }
 
 .vfs-item {
   display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 14px; border-radius: 10px;

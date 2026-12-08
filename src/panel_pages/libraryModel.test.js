@@ -1,13 +1,14 @@
 import {
   countByFilter, groupByDate, matchesQuery, targetFor, thumbUrl, timeAgo, toCard,
 } from './libraryModel.js';
+import { API_BASE_URL } from '../config/baseUrl.js';
 
 const NOW = new Date(2026, 10, 24, 15, 0, 0); // local time, 24 Nov 2026 15:00
 const iso = (d) => d.toISOString();
 
 describe('thumbUrl', () => {
-  test('builds a YouTube thumbnail only for well-formed ids', () => {
-    expect(thumbUrl('RcGyVTAoXEU')).toBe('https://i.ytimg.com/vi/RcGyVTAoXEU/mqdefault.jpg');
+  test('builds a thumbnail URL only for well-formed ids', () => {
+    expect(thumbUrl('RcGyVTAoXEU')).toBe(`${API_BASE_URL}/api/v1/youtube/thumb/RcGyVTAoXEU`);
     expect(thumbUrl('../../evil')).toBeNull();
     expect(thumbUrl('short')).toBeNull();
     expect(thumbUrl(undefined)).toBeNull();
@@ -110,7 +111,7 @@ describe('origins, reels and versions', () => {
 
   test('a search card shows its top result and reopens on the page it came from', () => {
     const title = { type: 'search', query: 'deep work', origin: 'search', videoIds: ['abcdefghijk'], timestamp: 't' };
-    expect(toCard(title).thumbs).toEqual(['https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg']);
+    expect(toCard(title).thumbs).toEqual([`${API_BASE_URL}/api/v1/youtube/thumb/abcdefghijk`]);
     expect(toCard(title).meta).toBe('Title search');
     expect(targetFor(title)).toEqual({ to: '/search-by-title', state: { query: 'deep work' } });
     expect(targetFor({ ...title, origin: 'keyword' }).to).toBe('/search/deep%20work');

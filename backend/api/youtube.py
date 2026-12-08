@@ -9,8 +9,11 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 import re
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path as PathParam, Query
+from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, Field
 
+from ..services import thumb_cache
 from ..services.media_probe import prime_duration_cache
 
 from ..core.config import get_settings
@@ -362,3 +365,35 @@ async def recommended(
         if top:
             keywords.append({"keyword": seed, "own": False, "video_id": top["video_id"], "title": top["title"]})
     return {"keywords": keywords}
+
+
+class ThumbWarmRequest(BaseModel):
+    video_ids: List[str] = Field(default_factory=list, max_length=thumb_cache.MAX_IDS_PER_CALL)
+
+
+@router.post("/thumbs/warm")
+async def warm_thumbnails(
+    request: ThumbWarmRequest,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(get_current_user),
+):
+    """Keep local copies of the thumbnails a signed-in user is looking at.
+
+    Downloading is started only here, behind sign-in and the rate limit; the public
+    image route below never fetches anything itself.
+    """
+    background_tasks.add_task(thumb_cache.warm, request.video_ids)
+    return {"accepted": len(request.video_ids)}
+
+
+@router.get("/thumb/{video_id}")
+async def thumbnail(video_id: str = PathParam(..., pattern=r"^[\w-]{11}$")):
+    """A video's thumbnail: the local copy when there is one, else YouTube's own.
+
+    No sign-in: an <img> cannot send a token, and thumbnails are public.
+    """
+    local = thumb_cache.thumb_path(video_id)
+    if local.is_file():
+        return FileResponse(local, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+    # Not cacheable, or the browser would keep redirecting after the copy is saved.
+    return RedirectResponse(thumb_cache.remote_url(video_id), status_code=307, headers={"Cache-Control": "no-store"})

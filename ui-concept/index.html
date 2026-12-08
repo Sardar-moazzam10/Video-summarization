@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#060811" />
+  <meta name="description" content="VidFusion Studio — interactive UI/UX concept prototype" />
+  <title>VidFusion Studio — UI Concept</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23111827'/%3E%3Cpath d='M19 17l29 15-29 15z' fill='%236c8cff'/%3E%3Cpath d='M16 12l32 20-32 20z' fill='none' stroke='%23a77bf3' stroke-width='3'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 4v16M5 9h4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6.1a8 8 0 0 0-1.7 1l-2.4-1-2 3.4L5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1a8 8 0 0 0 1.7 1l.4 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.4 1 2-3.4-2-1.5a7 7 0 0 0 0-1z"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 1 1 3.4 2.2c-.8.4-1.2.9-1.2 1.8M12 17h.01"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 7 8 5-8 5z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v12H8l-4 4z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  </svg>
+
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row">
+        <button class="brand" data-view-target="home" aria-label="VidFusion home">
+          <span class="brand-mark"><span class="brand-play"></span></span>
+          <span class="brand-name">VidFusion</span>
+        </button>
+        <span class="concept-pill">Concept</span>
+      </div>
+
+      <button class="create-button" data-view-target="search">
+        <svg><use href="#i-spark" /></svg>
+        <span>New fusion</span>
+        <kbd>N</kbd>
+      </button>
+
+      <nav class="side-nav" aria-label="Primary navigation">
+        <p class="nav-label">Workspace</p>
+        <button class="nav-item is-active" data-view-target="home"><svg><use href="#i-home" /></svg><span>Home</span></button>
+        <button class="nav-item" data-view-target="search"><svg><use href="#i-search" /></svg><span>Search videos</span></button>
+        <button class="nav-item"><svg><use href="#i-compass" /></svg><span>Discover</span><span class="nav-badge">12</span></button>
+        <button class="nav-item"><svg><use href="#i-file" /></svg><span>Transcripts</span></button>
+        <button class="nav-item"><svg><use href="#i-library" /></svg><span>My library</span></button>
+
+        <p class="nav-label nav-label-spaced">Running</p>
+        <button class="job-mini" data-view-target="processing">
+          <span class="job-orbit"><span></span></span>
+          <span class="job-mini-copy"><strong>AI research fusion</strong><small>Analyzing · 68%</small></span>
+          <span class="job-mini-percent">68</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button class="nav-item"><svg><use href="#i-help" /></svg><span>Help & shortcuts</span></button>
+        <button class="nav-item"><svg><use href="#i-settings" /></svg><span>Settings</span></button>
+        <div class="plan-card">
+          <div><span class="plan-icon"><svg><use href="#i-spark" /></svg></span><strong>Local AI stack</strong></div>
+          <p>Your videos stay in your workflow.</p>
+          <div class="plan-meter"><span></span></div>
+          <small>7 summaries this month</small>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Open navigation"><svg><use href="#i-menu" /></svg></button>
+          <div class="breadcrumbs"><span>Workspace</span><svg><use href="#i-chevron" /></svg><strong id="currentPageLabel">Home</strong></div>
+        </div>
+        <div class="topbar-actions">
+          <button class="command-search" data-view-target="search"><svg><use href="#i-search" /></svg><span>Search anything</span><kbd>⌘ K</kbd></button>
+          <button class="icon-button" aria-label="Notifications"><svg><use href="#i-bell" /></svg><span class="notification-dot"></span></button>
+          <button class="profile-button"><span class="avatar">MA</span><span class="profile-copy"><strong>Moazzam</strong><small>Creator workspace</small></span><svg><use href="#i-chevron" /></svg></button>
+        </div>
+      </header>
+
+      <div class="view-stack">
+        <section class="view is-active" data-view="home">
+          <div class="page home-page">
+            <div class="welcome-row reveal">
+              <div>
+                <p class="eyebrow"><span class="live-dot"></span> Your creative workspace</p>
+                <h1>Good evening, Moazzam.</h1>
+                <p>Turn hours of video into focused knowledge—without losing the original voices.</p>
+              </div>
+              <button class="secondary-button"><svg><use href="#i-library" /></svg> View library</button>
+            </div>
+
+            <div class="quick-create reveal delay-1">
+              <div class="quick-copy">
+                <span class="quick-icon"><svg><use href="#i-spark" /></svg></span>
+                <div><strong>What do you want to understand?</strong><small>Search YouTube, paste links, or explore spoken moments.</small></div>
+              </div>
+              <div class="quick-input-row">
+                <svg><use href="#i-search" /></svg>
+                <input id="homeSearch" aria-label="Search topic or paste YouTube URL" placeholder="Try “AI agents for beginners” or paste a YouTube link" />
+                <button class="primary-button compact" id="homeCreate">Start fusion <svg><use href="#i-arrow" /></svg></button>
+              </div>
+              <div class="mode-chips">
+                <button class="chip is-active"><svg><use href="#i-search" /></svg> Video search</button>
+                <button class="chip"><span class="transcript-glyph">“</span> Spoken keyword</button>
+                <button class="chip"><svg><use href="#i-plus" /></svg> Paste URLs</button>
+              </div>
+            </div>
+
+            <div class="dashboard-grid reveal delay-2">
+              <section class="panel projects-panel">
+                <div class="panel-head">
+                  <div><p class="section-kicker">Recent work</p><h2>Continue where you left off</h2></div>
+                  <button class="text-button">View all <svg><use href="#i-arrow" /></svg></button>
+                </div>
+                <div class="project-list">
+                  <button class="project-row" data-view-target="result">
+                    <span class="project-thumb thumb-ai"><span class="thumb-duration">08:42</span><span class="thumb-play"><svg><use href="#i-play" /></svg></span></span>
+                    <span class="project-copy"><strong>The future of AI agents</strong><small>3 sources · Executive brief</small><span class="project-meta"><i class="status-dot complete"></i> Completed 2 hours ago</span></span>
+                    <span class="metric"><strong>72%</strong><small>time saved</small></span>
+                    <svg class="row-chevron"><use href="#i-chevron" /></svg>
+                  </button>
+                  <button class="project-row">
+                    <span class="project-thumb thumb-health"><span class="thumb-duration">12:10</span><span class="thumb-play"><svg><use href="#i-play" /></svg></span></span>
+                    <span class="project-copy"><strong>Sleep science essentials</strong><small>5 sources · Balanced summary</small><span class="project-meta"><i class="status-dot complete"></i> Completed yesterday</span></span>
+                    <span class="metric"><strong>84%</strong><small>time saved</small></span>
+                    <svg class="row-chevron"><use href="#i-chevron" /></svg>
+                  </button>
+                  <button class="project-row" data-view-target="processing">
+                    <span class="project-thumb thumb-code"><span class="thumb-duration">Processing</span><span class="thumb-play processing"><span></span></span></span>
+                    <span class="project-copy"><strong>Modern RAG systems</strong><small>4 sources · Detailed summary</small><span class="project-meta"><i class="status-dot active"></i> Building chapters now</span></span>
+                    <span class="metric"><strong>68%</strong><small>complete</small></span>
+                    <svg class="row-chevron"><use href="#i-chevron" /></svg>
+                  </button>
+                </div>
+              </section>
+
+              <aside class="panel activity-panel">
+                <div class="panel-head compact-head"><div><p class="section-kicker">This month</p><h2>Your impact</h2></div><button class="icon-button tiny"><svg><use href="#i-more" /></svg></button></div>
+                <div class="impact-stat"><span class="impact-icon"><svg><use href="#i-clock" /></svg></span><div><strong>14.6 hours</strong><small>watch time saved</small></div><span class="trend">+24%</span></div>
+                <div class="impact-chart" aria-label="Weekly activity chart">
+                  <span style="--h: 34%"></span><span style="--h: 49%"></span><span style="--h: 40%"></span><span style="--h: 72%"></span><span style="--h: 57%"></span><span class="today" style="--h: 86%"></span><span style="--h: 62%"></span>
+                </div>
+                <div class="chart-labels"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+                <div class="impact-summary"><div><strong>18</strong><small>Sources</small></div><div><strong>7</strong><small>Fusions</small></div><div><strong>42</strong><small>Topics</small></div></div>
+              </aside>
+            </div>
+
+            <section class="explore-row reveal delay-3">
+              <div class="section-inline"><div><p class="section-kicker">Explore</p><h2>Built for how you learn</h2></div><div class="carousel-controls"><button class="icon-button tiny">←</button><button class="icon-button tiny">→</button></div></div>
+              <div class="feature-strip">
+                <button class="feature-card" data-view-target="search"><span class="feature-number">01</span><span class="feature-icon blue"><svg><use href="#i-search" /></svg></span><strong>Search by topic</strong><p>Find the best long-form sources and combine their strongest ideas.</p><span class="feature-link">Open search <svg><use href="#i-arrow" /></svg></span></button>
+                <button class="feature-card"><span class="feature-number">02</span><span class="feature-icon violet">“</span><strong>Find spoken moments</strong><p>Search inside transcripts and jump to the exact sentence.</p><span class="feature-link">Deep search <svg><use href="#i-arrow" /></svg></span></button>
+                <button class="feature-card"><span class="feature-number">03</span><span class="feature-icon green"><svg><use href="#i-file" /></svg></span><strong>Extract transcripts</strong><p>Readable, timestamped text with multilingual recovery.</p><span class="feature-link">Open transcripts <svg><use href="#i-arrow" /></svg></span></button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" data-view="search">
+          <div class="page search-page">
+            <div class="search-heading reveal">
+              <div><p class="eyebrow"><span class="ai-glyph"><svg><use href="#i-spark" /></svg></span> Intelligent video discovery</p><h1>Search less. Understand more.</h1><p>Find the right sources, preview them, then build one focused fusion.</p></div>
+              <button class="secondary-button"><svg><use href="#i-file" /></svg> Paste video URLs</button>
+            </div>
+
+            <div class="search-workbench reveal delay-1">
+              <div class="search-tabs" role="tablist">
+                <button class="search-tab is-active" data-search-mode="videos">Video title & topic</button>
+                <button class="search-tab" data-search-mode="spoken">Spoken keyword <span>Deep search</span></button>
+              </div>
+              <div class="main-search-field">
+                <svg><use href="#i-search" /></svg>
+                <input id="mainSearch" value="artificial intelligence agents" aria-label="Search videos" />
+                <button class="filter-button">All durations <span>⌄</span></button>
+                <button class="primary-button" id="searchButton">Search <svg><use href="#i-arrow" /></svg></button>
+              </div>
+              <div class="search-options">
+                <span>Popular:</span><button>AI agents</button><button>Future of work</button><button>Machine learning</button><button>Startup strategy</button>
+                <label class="cc-toggle"><input type="checkbox" /><span></span> Reusable only</label>
+              </div>
+            </div>
+
+            <div class="results-toolbar reveal delay-2">
+              <div><strong>Top sources</strong><span>24 videos for “artificial intelligence agents”</span></div>
+              <div class="toolbar-actions"><button class="soft-button">Most relevant⌄</button><button class="icon-button tiny"><svg><use href="#i-more" /></svg></button></div>
+            </div>
+
+            <div class="video-grid" id="videoGrid">
+              <article class="video-card reveal delay-2" data-id="v1">
+                <button class="video-visual visual-purple" aria-label="Preview The coming wave of AI agents"><span class="video-badge">Editor’s pick</span><span class="video-length">24:18</span><span class="big-play"><svg><use href="#i-play" /></svg></span><span class="visual-word">AGENTS</span></button>
+                <div class="video-body"><div class="video-source"><span class="source-avatar purple">L</span><span>Latent Space</span><span class="verified">✓</span></div><h3>The coming wave of autonomous AI agents</h3><p>A practical look at how agentic systems plan, use tools, and reshape modern work.</p><div class="video-meta"><span>1.2M views</span><span>•</span><span>2 weeks ago</span></div></div>
+                <div class="video-actions"><button class="select-button" data-select="v1"><span class="select-box"><svg><use href="#i-check" /></svg></span><span class="select-label">Select source</span></button><button class="icon-button tiny"><svg><use href="#i-more" /></svg></button></div>
+              </article>
+              <article class="video-card reveal delay-3" data-id="v2">
+                <button class="video-visual visual-blue" aria-label="Preview AI agents explained"><span class="video-badge reusable">CC BY</span><span class="video-length">18:46</span><span class="big-play"><svg><use href="#i-play" /></svg></span><span class="visual-diagram"><i></i><i></i><i></i><b></b></span></button>
+                <div class="video-body"><div class="video-source"><span class="source-avatar blue">F</span><span>Fireship</span><span class="verified">✓</span></div><h3>AI agents explained in 100 levels</h3><p>From basic automation to multi-agent systems, explained with clear examples.</p><div class="video-meta"><span>842K views</span><span>•</span><span>1 month ago</span></div></div>
+                <div class="video-actions"><button class="select-button" data-select="v2"><span class="select-box"><svg><use href="#i-check" /></svg></span><span class="select-label">Select source</span></button><button class="icon-button tiny"><svg><use href="#i-more" /></svg></button></div>
+              </article>
+              <article class="video-card reveal delay-4" data-id="v3">
+                <button class="video-visual visual-green" aria-label="Preview Building reliable agents"><span class="video-badge">Deep dive</span><span class="video-length">42:05</span><span class="big-play"><svg><use href="#i-play" /></svg></span><span class="visual-code">&lt;/&gt;</span></button>
+                <div class="video-body"><div class="video-source"><span class="source-avatar green">A</span><span>AI Engineer</span><span class="verified">✓</span></div><h3>Building reliable agents in production</h3><p>Architecture, memory, tool calling, evaluations, and the mistakes teams repeat.</p><div class="video-meta"><span>316K views</span><span>•</span><span>5 days ago</span></div></div>
+                <div class="video-actions"><button class="select-button" data-select="v3"><span class="select-box"><svg><use href="#i-check" /></svg></span><span class="select-label">Select source</span></button><button class="icon-button tiny"><svg><use href="#i-more" /></svg></button></div>
+              </article>
+            </div>
+
+            <div class="selection-dock" id="selectionDock" aria-live="polite">
+              <div class="selected-stack"><span class="mini-thumb visual-purple"></span><span class="mini-thumb visual-blue"></span><span class="mini-thumb visual-green"></span></div>
+              <div class="selection-copy"><strong><span id="selectedCount">0</span> sources selected</strong><small id="selectionDuration">Choose videos to start your fusion</small></div>
+              <button class="text-button clear-selection" id="clearSelection">Clear</button>
+              <div class="selection-divider"></div>
+              <button class="primary-button" id="reviewFusion">Review fusion <svg><use href="#i-arrow" /></svg></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" data-view="studio">
+          <div class="page studio-page">
+            <div class="studio-heading reveal"><button class="back-button" data-view-target="search">← Back to sources</button><div><p class="eyebrow"><span class="ai-glyph"><svg><use href="#i-spark" /></svg></span> Fusion studio</p><h1>Shape your summary.</h1><p>Review the sources and decide how the final experience should feel.</p></div></div>
+            <div class="studio-layout">
+              <div class="studio-main">
+                <section class="config-section reveal delay-1">
+                  <div class="config-head"><span class="step-index">01</span><div><h2>Selected sources</h2><p>We’ll find the strongest ideas across all three videos.</p></div><span class="verified-label"><svg><use href="#i-check" /></svg> Transcripts available</span></div>
+                  <div class="source-list">
+                    <div class="source-row"><span class="source-drag">⋮⋮</span><span class="source-preview visual-purple"><span>24:18</span></span><div><strong>The coming wave of autonomous AI agents</strong><small>Latent Space · English transcript</small></div><span class="source-right">24 min</span><button class="icon-button tiny" aria-label="Remove source"><svg><use href="#i-x" /></svg></button></div>
+                    <div class="source-row"><span class="source-drag">⋮⋮</span><span class="source-preview visual-blue"><span>18:46</span></span><div><strong>AI agents explained in 100 levels</strong><small>Fireship · English transcript</small></div><span class="source-right">18 min</span><button class="icon-button tiny" aria-label="Remove source"><svg><use href="#i-x" /></svg></button></div>
+                    <div class="source-row"><span class="source-drag">⋮⋮</span><span class="source-preview visual-green"><span>42:05</span></span><div><strong>Building reliable agents in production</strong><small>AI Engineer · English transcript</small></div><span class="source-right">42 min</span><button class="icon-button tiny" aria-label="Remove source"><svg><use href="#i-x" /></svg></button></div>
+                  </div>
+                  <button class="add-source-button"><svg><use href="#i-plus" /></svg> Add another source</button>
+                </section>
+
+                <section class="config-section reveal delay-2">
+                  <div class="config-head"><span class="step-index">02</span><div><h2>Choose the depth</h2><p>VidFusion adapts coverage and detail to your target length.</p></div><span class="source-total">84 min source</span></div>
+                  <div class="duration-grid" id="durationGrid">
+                    <button data-duration="5"><strong>5 min</strong><span>Quick highlights</span><small>~750 words</small></button>
+                    <button class="is-active" data-duration="10"><strong>10 min</strong><span>Key concepts</span><small>~1,500 words</small></button>
+                    <button data-duration="15"><strong>15 min</strong><span>Balanced</span><small>~2,200 words</small></button>
+                    <button data-duration="20"><strong>20 min</strong><span>Detailed</span><small>~2,800 words</small></button>
+                    <button data-duration="30"><strong>30 min</strong><span>Complete</span><small>~4,200 words</small></button>
+                  </div>
+                </section>
+
+                <section class="config-section reveal delay-3">
+                  <div class="config-head"><span class="step-index">03</span><div><h2>Set the point of view</h2><p>Choose how the written summary should communicate.</p></div></div>
+                  <div class="style-grid" id="styleGrid">
+                    <button class="is-active"><span class="style-icon">◎</span><strong>Executive</strong><small>Clear decisions and concise insights</small><i><svg><use href="#i-check" /></svg></i></button>
+                    <button><span class="style-icon">⌁</span><strong>Educational</strong><small>Structured explanations and context</small><i><svg><use href="#i-check" /></svg></i></button>
+                    <button><span class="style-icon">✦</span><strong>Beginner</strong><small>Plain language with no jargon</small><i><svg><use href="#i-check" /></svg></i></button>
+                  </div>
+                </section>
+              </div>
+
+              <aside class="summary-sidebar reveal delay-2">
+                <div class="summary-sticky">
+                  <p class="section-kicker">Fusion plan</p><h2>Your output</h2>
+                  <div class="output-preview"><span class="output-orb"><svg><use href="#i-spark" /></svg></span><strong>AI agents: what matters now</strong><small>Generated from 3 trusted sources</small><div class="preview-lines"><span></span><span></span><span></span></div></div>
+                  <div class="plan-row"><span>Target duration</span><strong id="planDuration">10 minutes</strong></div>
+                  <div class="plan-row"><span>Summary style</span><strong id="planStyle">Executive</strong></div>
+                  <div class="plan-row"><span>Estimated processing</span><strong>6–9 minutes</strong></div>
+                  <div class="output-toggles">
+                    <label><span><strong>Highlight video</strong><small>Original speakers and footage</small></span><input type="checkbox" checked /><i></i></label>
+                    <label><span><strong>Structured report</strong><small>Chapters, topics, and quotes</small></span><input type="checkbox" checked /><i></i></label>
+                    <label><span><strong>Vertical reel</strong><small>9:16 social-ready cut</small></span><input type="checkbox" /><i></i></label>
+                  </div>
+                  <button class="primary-button full" id="createFusion"><svg><use href="#i-spark" /></svg> Create fusion</button>
+                  <p class="secure-note"><svg><use href="#i-shield" /></svg> Rights are checked before exports are enabled.</p>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" data-view="processing">
+          <div class="page processing-page">
+            <div class="processing-shell reveal">
+              <div class="processing-hero">
+                <div class="processing-visual"><div class="fusion-ring"><span>68<small>%</small></span></div><span class="source-node node-a"></span><span class="source-node node-b"></span><span class="source-node node-c"></span></div>
+                <div class="processing-copy"><p class="eyebrow"><span class="live-dot"></span> Processing in background</p><h1>Finding the ideas that matter.</h1><p>We’re comparing concepts across three sources and removing repeated explanations.</p><div class="current-task"><span class="task-spinner"></span><div><strong>Analyzing concepts and evidence</strong><small>Source 3 of 3 · Building the coverage map</small></div><span>02:41</span></div></div>
+              </div>
+              <div class="pipeline-panel">
+                <div class="pipeline-head"><div><p class="section-kicker">Live pipeline</p><h2>Your fusion is taking shape</h2></div><span>Safe to leave this page</span></div>
+                <div class="pipeline-steps">
+                  <div class="pipeline-step is-complete"><span class="step-state"><svg><use href="#i-check" /></svg></span><div><strong>Sources ready</strong><small>3 videos · 84 minutes</small></div><span class="step-time">00:28</span></div>
+                  <div class="pipeline-step is-complete"><span class="step-state"><svg><use href="#i-check" /></svg></span><div><strong>Transcripts recovered</strong><small>12,480 words · English</small></div><span class="step-time">01:14</span></div>
+                  <div class="pipeline-step is-active"><span class="step-state"><span></span></span><div><strong>Concept analysis</strong><small>27 topics found across all sources</small><div class="step-progress"><span></span></div></div><span class="step-time">68%</span></div>
+                  <div class="pipeline-step"><span class="step-state">4</span><div><strong>Selecting highlights</strong><small>Balancing relevance, coverage, and flow</small></div><span class="step-time">Next</span></div>
+                  <div class="pipeline-step"><span class="step-state">5</span><div><strong>Rendering your outputs</strong><small>Video, chapters, report, and quality check</small></div><span class="step-time">Later</span></div>
+                </div>
+              </div>
+              <div class="processing-actions"><button class="secondary-button" data-view-target="home">Return home</button><button class="primary-button" data-view-target="result">Preview finished result <svg><use href="#i-arrow" /></svg></button></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" data-view="result">
+          <div class="page result-page">
+            <div class="result-header reveal">
+              <div><button class="back-button" data-view-target="home">← Library</button><p class="eyebrow"><span class="complete-glyph"><svg><use href="#i-check" /></svg></span> Fusion complete</p><h1>The future of autonomous AI agents</h1><div class="result-meta"><span>3 sources</span><span>•</span><span>8:42 highlight</span><span>•</span><span>Executive brief</span><span class="rights-pill"><svg><use href="#i-shield" /></svg> Private preview</span></div></div>
+              <div class="result-actions"><button class="secondary-button toast-trigger"><svg><use href="#i-copy" /></svg> Copy</button><button class="primary-button toast-trigger"><svg><use href="#i-download" /></svg> Export <span>⌄</span></button></div>
+            </div>
+
+            <div class="result-layout">
+              <div class="media-column reveal delay-1">
+                <div class="result-video">
+                  <div class="video-stage"><span class="video-stage-label">VIDFUSION ORIGINAL</span><div class="stage-art"><span class="stage-orb"></span><strong>How agents<br/>change work</strong><small>Three perspectives. One focused story.</small></div><button class="stage-play"><svg><use href="#i-play" /></svg></button><div class="video-controls"><span>02:18</span><div><i style="width: 27%"></i></div><span>08:42</span><button>⌗</button><button>⛶</button></div></div>
+                </div>
+                <div class="source-timeline"><div class="timeline-head"><strong>Source timeline</strong><span>Selected moments</span></div><div class="timeline-track"><span class="segment purple" style="left:0;width:24%"></span><span class="segment blue" style="left:26%;width:18%"></span><span class="segment green" style="left:47%;width:30%"></span><span class="segment purple" style="left:80%;width:20%"></span><i style="left:27%"></i></div><div class="timeline-legend"><span><i class="purple"></i>Latent Space</span><span><i class="blue"></i>Fireship</span><span><i class="green"></i>AI Engineer</span></div></div>
+                <div class="result-stats"><div><strong>27</strong><span>topics found</span></div><div><strong>84%</strong><span>time saved</span></div><div><strong>91</strong><span>quality score</span></div><div><strong>3/3</strong><span>sources used</span></div></div>
+              </div>
+
+              <div class="insight-column reveal delay-2">
+                <div class="result-tabs" role="tablist"><button class="is-active" data-result-tab="summary">Summary</button><button data-result-tab="chapters">Chapters <span>5</span></button><button data-result-tab="ask">Ask AI</button><button data-result-tab="quality">Quality & rights</button></div>
+
+                <div class="tab-panel is-active" data-result-panel="summary">
+                  <section class="tldr-card"><div class="card-label"><span class="ai-glyph"><svg><use href="#i-spark" /></svg></span> TL;DR <button class="icon-button tiny toast-trigger"><svg><use href="#i-copy" /></svg></button></div><p>AI agents are moving from experimental chatbots to systems that can plan, use tools, and complete multi-step work. The opportunity is significant, but reliable production systems still depend on strong evaluation, human oversight, and carefully limited autonomy.</p></section>
+                  <section class="insight-section"><div class="section-title-row"><div><p class="section-kicker">Executive brief</p><h2>What you need to know</h2></div><span class="read-time"><svg><use href="#i-clock" /></svg> 4 min read</span></div><p>The three sources agree that the important shift is not simply better language generation. Modern agents combine reasoning, memory, tools, and feedback loops to pursue a goal over time.</p><p>Early deployments are strongest in bounded workflows: research, software development, customer operations, and repetitive analysis. In these environments, teams can define success clearly and review the agent’s work before it affects critical systems.</p><div class="callout"><span>01</span><div><strong>Autonomy should be earned, not assumed.</strong><p>Start with observable tasks, measure failures, and expand permissions only after the system demonstrates reliable behavior.</p></div></div></section>
+                  <section class="takeaways"><div class="section-title-row"><div><p class="section-kicker">Key takeaways</p><h2>Five ideas worth keeping</h2></div><button class="text-button">View all</button></div><ol><li><span>01</span><p><strong>Agents are systems, not prompts.</strong> Their quality depends on tools, memory, orchestration, and evaluation.</p></li><li><span>02</span><p><strong>Bounded tasks win first.</strong> Clear inputs and verifiable outputs make automation safer and easier to improve.</p></li><li><span>03</span><p><strong>Human review remains essential.</strong> High-impact decisions need transparent checkpoints and escalation paths.</p></li></ol></section>
+                </div>
+
+                <div class="tab-panel" data-result-panel="chapters">
+                  <div class="chapter-list"><button><span class="chapter-time">00:00</span><span><strong>Why agents are different</strong><small>From single responses to persistent goal-driven systems</small></span><svg><use href="#i-play" /></svg></button><button><span class="chapter-time">01:46</span><span><strong>The agent architecture</strong><small>Reasoning, memory, tools, and feedback loops</small></span><svg><use href="#i-play" /></svg></button><button><span class="chapter-time">03:28</span><span><strong>Where agents work today</strong><small>Research, coding, support, and operations</small></span><svg><use href="#i-play" /></svg></button><button><span class="chapter-time">05:54</span><span><strong>Reliability before autonomy</strong><small>Evaluations, permissions, and human checkpoints</small></span><svg><use href="#i-play" /></svg></button><button><span class="chapter-time">07:31</span><span><strong>What changes next</strong><small>New workflows and the evolving role of teams</small></span><svg><use href="#i-play" /></svg></button></div>
+                </div>
+
+                <div class="tab-panel" data-result-panel="ask">
+                  <div class="ask-panel"><span class="ask-orb"><svg><use href="#i-spark" /></svg></span><h2>Ask across all three sources</h2><p>Answers are grounded in the selected transcript moments and include clickable evidence.</p><div class="suggested-questions"><button>What risks did all speakers agree on?</button><button>Which use cases are ready today?</button><button>Compare their views on human oversight.</button></div><div class="ask-input"><input placeholder="Ask a question about this fusion…"/><button><svg><use href="#i-arrow" /></svg></button></div></div>
+                </div>
+
+                <div class="tab-panel" data-result-panel="quality">
+                  <div class="quality-grid"><div class="quality-score"><span>91</span><strong>Strong coverage</strong><small>Concepts are well represented across the source timeline.</small></div><div class="quality-metrics"><div><span>Concept coverage</span><strong>94%</strong><i><b style="width:94%"></b></i></div><div><span>Timeline balance</span><strong>88%</strong><i><b style="width:88%"></b></i></div><div><span>Low redundancy</span><strong>92%</strong><i><b style="width:92%"></b></i></div></div></div><div class="rights-card"><span class="rights-icon"><svg><use href="#i-shield" /></svg></span><div><strong>Private preview is available</strong><p>One source uses the standard YouTube licence. Review reuse rights before publishing or downloading the final video.</p></div><button>View source details</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button class="is-active" data-view-target="home"><svg><use href="#i-home" /></svg><span>Home</span></button>
+    <button data-view-target="search"><svg><use href="#i-search" /></svg><span>Search</span></button>
+    <button class="mobile-create" data-view-target="search"><svg><use href="#i-plus" /></svg></button>
+    <button><svg><use href="#i-library" /></svg><span>Library</span></button>
+    <button><span class="avatar mini">MA</span><span>Profile</span></button>
+  </nav>
+
+  <div class="toast" id="toast"><span><svg><use href="#i-check" /></svg></span><div><strong>Ready</strong><small>Your action was completed.</small></div></div>
+  <div class="sidebar-scrim" id="sidebarScrim"></div>
+  <script src="app.js"></script>
+</body>
+</html>

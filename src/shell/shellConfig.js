@@ -9,7 +9,7 @@ const SEARCH = item('/search-by-title', 'Search', 'search', [
 const KEYWORDS = item('/search-by-keywords', 'Keyword search', 'tag', ['/search-by-keywords', '/search/']);
 const DISCOVER = item('/suggested-podcasts', 'Discover', 'compass');
 const TRANSCRIPTS = item('/transcript-viewer', 'Transcripts', 'doc');
-const REELS = item('/reels', 'Reels', 'reel');
+const REELS = item('/shorts', 'Shorts', 'reel');
 
 const WORKSPACE = ['Workspace', [SEARCH, KEYWORDS, DISCOVER, REELS, TRANSCRIPTS]];
 
@@ -53,7 +53,7 @@ export const getTabs = (role) => TABS[roleKey(role)];
 // the public top bar.
 const PLATFORM_PREFIXES = [
   '/search-by-title', '/search-by-keywords', '/search/', '/transcript-viewer', '/suggested-podcasts',
-  '/video-player', '/merged-player', '/reels',
+  '/video-player', '/merged-player', '/shorts', '/reels',
   '/account-info', '/security', '/history',
   '/admin-account-info', '/admin-security', '/admin-history', '/admin-stats', '/admin-users',
 ];

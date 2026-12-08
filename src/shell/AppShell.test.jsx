@@ -97,7 +97,7 @@ describe('AppShell on a phone', () => {
     expect(container.querySelector('.vfs')).toHaveClass('vfs--mobile');
     expect(container.querySelector('.vfs-side')).toHaveAttribute('inert');
     const tabs = screen.getByRole('navigation', { name: 'Quick navigation' });
-    expect(within(tabs).getAllByRole('link').map((l) => l.textContent)).toEqual(['Search', 'Discover', 'Reels', 'Library']);
+    expect(within(tabs).getAllByRole('link').map((l) => l.textContent)).toEqual(['Search', 'Discover', 'Shorts', 'Library']);
     expect(document.body).toHaveClass('vfs-has-tabbar');
   });
 

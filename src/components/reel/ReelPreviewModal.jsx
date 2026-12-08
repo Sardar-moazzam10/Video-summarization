@@ -5,18 +5,19 @@ import useDialogA11y from '../../utils/useDialogA11y.js';
 import ShellIcon from '../../shell/ShellIcon.jsx';
 import './reel-modal.css';
 
-const HASHTAGS = '#VidFusion #Shorts #Reels #AI #Summary #Knowledge';
+const HASHTAGS = '#VidFusion #Shorts #AI #Summary #Knowledge';
 
 const clock = (seconds) => {
   const s = Math.max(0, Math.round(seconds || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-// What the user may do with this reel, in one plain sentence each.
+// What the user may do with this short, in one plain sentence each.
 const licenseOf = (reel) => {
   if (reel.safe_to_export) {
     return { tone: 'ok', title: 'Free to publish', text: 'Creative Commons (CC BY). You can post and monetize it; credit the original creator.' };
   }
+  // Only shorts made before the narrator was removed can carry narration.
   if (reel.audio_mode === 'voiceover') {
     return { tone: 'note', title: 'Commentary version', text: 'The original audio is replaced by narration. Check the source’s terms before posting.' };
   }
@@ -51,7 +52,7 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
     }
   };
 
-  const clip = reelData.candidate?.title || 'Reel';
+  const clip = reelData.candidate?.title || 'Short';
   const heading = reelData.source_title || clip;
   const license = licenseOf(reelData);
   const facts = [
@@ -69,7 +70,7 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Reel preview"
+        aria-label="Short preview"
         tabIndex={-1}
         className="rm-panel"
         initial={{ opacity: 0, scale: 0.96, y: 16 }}
@@ -90,11 +91,11 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
         </div>
 
         <div className="rm-side">
-          <p className="rm-eyebrow"><ShellIcon name="reel" size={14} />Reel preview</p>
+          <p className="rm-eyebrow"><ShellIcon name="reel" size={14} />Short preview</p>
           <h3 className="rm-title">{heading}</h3>
           {reelData.source_title && <p className="rm-clip">{clip}</p>}
 
-          <ul className="rm-facts" aria-label="Reel details">
+          <ul className="rm-facts" aria-label="Short details">
             {facts.map((fact) => <li key={fact}>{fact}</li>)}
           </ul>
 
@@ -106,11 +107,11 @@ export default function ReelPreviewModal({ isOpen, onClose, reelData, API_BASE_U
           <div className="rm-actions">
             <a className="rm-btn rm-btn--primary" href={reelUrl(true)} download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></svg>
-              Download Reel
+              Download short
             </a>
             <button type="button" className="rm-btn" onClick={copyTags}>
               <ShellIcon name="tag" size={16} />
-              {copied ? 'Copied!' : 'Copy Tags'}
+              {copied ? 'Copied!' : 'Copy tags'}
             </button>
           </div>
           <p className="rm-tags">{HASHTAGS}</p>
