@@ -7,6 +7,7 @@ import ReelStudioCard from './components/reel/ReelStudioCard.jsx';
 import { progressStepIndex } from './utils/progressState.js';
 import { clearActiveJob, setActiveJob } from './utils/activeJob.js';
 import { saveMergeToHistory } from './utils/mergeHistory.js';
+import { userSafe } from './utils/apiError.js';
 import './panel_pages/library.css';
 import './reels-page.css';
 
@@ -43,7 +44,7 @@ export default function ReelStudioPage() {
 
         if (FAILED.includes(data.status)) {
           clearActiveJob(jobId);
-          setJob((j) => ({ ...j, phase: 'failed', message: data.error || 'This summary could not be created.' }));
+          setJob((j) => ({ ...j, phase: 'failed', message: userSafe(data.error, 'This summary could not be created.') }));
           return;
         }
         if (DONE.includes(data.status)) {

@@ -63,7 +63,7 @@ export default function GenerationProgress({
               <li key={step.key} className={`vf-gen-step is-${state}`} aria-current={state === 'now' ? 'step' : undefined}>
                 <i aria-hidden="true">
                   {state === 'done'
-                    ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg>
+                    ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg>
                     : i + 1}
                 </i>
                 <div>

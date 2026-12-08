@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { API_BASE_URL } from './config/api.js';
 import { decodeHtmlEntities } from './utils/decodeHtml.js';
+import { userSafe } from './utils/apiError.js';
 
 const decodeSnippetText = (item) => {
   if (!item?.snippet) return item;
@@ -85,13 +86,14 @@ export const fetchVideos = async (searchQuery, options = {}) => {
       throw new Error('YouTube search quota has been reached. Please try again later.');
     }
     if (reason === 'keyInvalid' || reason === 'accessNotConfigured') {
-      throw new Error('YouTube search is not configured correctly. Please contact the administrator.');
+      console.error('YouTube search is misconfigured:', reason);
+      throw new Error("YouTube search isn't available right now. Please try again later.");
     }
     if (!error.response) {
       throw new Error('Could not connect to YouTube. Check your internet connection and try again.');
     }
 
-    throw new Error(apiMessage || 'YouTube search failed. Please try again.');
+    throw new Error(userSafe(apiMessage, 'YouTube search failed. Please try again.'));
   }
 };
 

@@ -81,6 +81,12 @@
 .vf-lib-card:hover .vf-lib-del, .vf-lib-card:focus-within .vf-lib-del, .vf-lib-del:focus-visible { opacity: 1; }
 .vf-lib-del:hover { background: rgba(239, 68, 68, 0.85); }
 @media (hover: none) { .vf-lib-del { opacity: 1; } }
+.vf-lib-delconfirm {
+  position: absolute; left: 10px; right: 10px; top: 10px; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px; border-radius: 12px; background: rgba(8, 11, 18, 0.92); backdrop-filter: blur(6px); border: 1px solid rgba(239, 68, 68, 0.35);
+  font-size: 13px; color: rgba(255, 255, 255, 0.85);
+}
+.vf-lib-delconfirm span { flex: 1 1 100%; }
 
 .vf-lib-card--skel .vf-lib-media, .vf-lib-card--skel .vf-lib-body span {
   display: block; background: linear-gradient(100deg, rgba(255, 255, 255, 0.04) 30%, rgba(255, 255, 255, 0.11) 50%, rgba(255, 255, 255, 0.04) 70%);

@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
 import { fetchVideos } from './youtubeApi.js';
-import { extractErrorMessage } from './utils/apiError.js';
+import { extractErrorMessage, userSafe } from './utils/apiError.js';
 import useSessionState, { clearSessionState } from './utils/useSessionState.js';
 import SearchBar from './SearchBar.js';
 import ShellIcon from './shell/ShellIcon.jsx';
 import ReelPreviewModal from './components/reel/ReelPreviewModal.jsx';
 import { thumbUrl, timeAgo } from './panel_pages/libraryModel.js';
+import { deleteSummary } from './utils/deleteSummary.js';
 import './panel_pages/library.css';
 import './reels-page.css';
 
@@ -15,9 +16,6 @@ import './reels-page.css';
 const REEL_SUMMARY_MINUTES = 5;
 // Preview links are signed for 15 minutes; reload the list before reusing an older one.
 const TOKEN_FRESH_MS = 10 * 60 * 1000;
-
-// The "What is a Neural Network?" summary is kept out of this list on purpose; it stays in the Library.
-const HIDDEN_SOURCE_JOB = '1931ea5c-9a03-4fc8-90da-0fa63b698aa6';
 
 const idOf = (v) => v?.id?.videoId || (typeof v?.id === 'string' ? v.id : '');
 const clock = (seconds) => {
@@ -109,13 +107,14 @@ export default function ReelsPage() {
   const [preview, setPreview] = useState(null);
   const [confirming, setConfirming] = useState('');
   const [deleteError, setDeleteError] = useState('');
+  const [sourceError, setSourceError] = useState('');
 
   const load = useCallback(async (signal) => {
     setStatus('loading');
     try {
       const [mine, from] = await Promise.all([getJson('/api/v1/reel/mine', signal), getJson('/api/v1/reel/sources', signal)]);
       setReels(mine.reels || []);
-      setSources((from.sources || []).filter((s) => s.job_id !== HIDDEN_SOURCE_JOB));
+      setSources(from.sources || []);
       loadedAt.current = Date.now();
       setStatus('ready');
       return mine.reels || [];
@@ -154,6 +153,20 @@ export default function ReelsPage() {
     } catch (err) {
       console.error('Could not delete the reel:', err);
       setDeleteError('Could not delete that reel. Please try again.');
+    } finally {
+      setConfirming('');
+    }
+  };
+
+  const removeSource = async (source) => {
+    setSourceError('');
+    try {
+      await deleteSummary(source.job_id);
+      setSources((prev) => prev.filter((s) => s.job_id !== source.job_id));
+      setReels((prev) => prev.filter((r) => r.job_id !== source.job_id));
+    } catch (err) {
+      console.error('Could not delete the summary:', err);
+      setSourceError(userSafe(err.message, 'Could not delete that summary. Please try again.'));
     } finally {
       setConfirming('');
     }
@@ -278,6 +291,7 @@ export default function ReelsPage() {
       {status === 'ready' && sources.length > 0 && (
         <section className="vf-lib-group" aria-labelledby="vf-rp-src-h">
           <h2 id="vf-rp-src-h" className="vf-lib-gh">Make a reel from a summary<span>{sources.length}</span></h2>
+          {sourceError && <p className="vf-rp-error" role="alert">{sourceError}</p>}
           <ul className="vf-lib-grid">
             {sources.map((source) => {
               const thumbs = source.video_ids.map(thumbUrl).filter(Boolean).slice(0, 3);
@@ -299,6 +313,17 @@ export default function ReelsPage() {
                       <p className="vf-lib-meta">{source.video_ids.length} video{source.video_ids.length === 1 ? '' : 's'} · {timeAgo(source.updated_at)}</p>
                     </div>
                   </Link>
+                  {confirming === `src:${source.job_id}` ? (
+                    <div className="vf-lib-delconfirm" role="alertdialog" aria-label={`Delete ${source.title}`}>
+                      <span>Delete this summary?</span>
+                      <button type="button" className="vf-lib-danger" onClick={() => removeSource(source)}>Delete</button>
+                      <button type="button" className="vf-lib-ghost" onClick={() => setConfirming('')}>Keep</button>
+                    </div>
+                  ) : (
+                    <button type="button" className="vf-lib-del" onClick={() => setConfirming(`src:${source.job_id}`)} aria-label={`Delete the summary ${source.title}`}>
+                      <ShellIcon name="trash" size={16} />
+                    </button>
+                  )}
                 </li>
               );
             })}

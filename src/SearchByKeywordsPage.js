@@ -5,7 +5,7 @@ import { fetchVideos } from './youtubeApi.js';
 import './keyword-search.css';
 import { fetchTranscript, searchKeywordInTranscript } from './youtubeTranscript.mjs';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
-import { extractErrorMessage } from './utils/apiError.js';
+import { CONNECTION_ERROR, extractErrorMessage, userSafe } from './utils/apiError.js';
 import './VideoCard.css';
 import RightsBadge from './components/rights/RightsBadge.jsx';
 import MultiSelectBar from './components/merge/MultiSelectBar.jsx';
@@ -35,7 +35,7 @@ export const fetchVideoSummary = async (transcriptText, signal, videoId) => {
     });
   } catch (err) {
     if (err.name === 'AbortError') return null;
-    throw new Error('Could not reach the server. Check your connection and try again.');
+    throw new Error(CONNECTION_ERROR);
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -211,8 +211,8 @@ const SearchByKeywordsPage = () => {
           } catch (err) {
             if (err.name !== 'AbortError') {
               if (err.status === 401 || err.isNetworkError) {
-                criticalError = err.message;
-                setErrorMsg(err.message);
+                criticalError = userSafe(err.message, CONNECTION_ERROR);
+                setErrorMsg(criticalError);
                 abortController.abort();
                 return;
               }
@@ -270,7 +270,7 @@ const SearchByKeywordsPage = () => {
     } catch (err) {
       if (err.name !== 'AbortError') {
         console.error('Search error:', err);
-        setErrorMsg(err.message || extractErrorMessage(err, 'Search error occurred. Please try again.'));
+        setErrorMsg(userSafe(err.message, 'Search failed. Please try again.'));
       }
     } finally {
       if (searchAbortControllerRef.current === abortController) {
@@ -350,7 +350,7 @@ const SearchByKeywordsPage = () => {
     } catch(err) {
       if (err.name !== 'AbortError') {
         console.error('Video summary failed:', err);
-        setSummaryErrors((prev) => ({ ...prev, [index]: err.message || 'The summary could not be created. Please try again.' }));
+        setSummaryErrors((prev) => ({ ...prev, [index]: userSafe(err.message, 'The summary could not be created. Please try again.') }));
       }
     } finally {
       setSummaryLoading((prev) => ({ ...prev, [index]: false }));
@@ -384,11 +384,11 @@ const SearchByKeywordsPage = () => {
           state: { query: term }
         });
       } else {
-        setErrorMsg(extractErrorMessage(data, 'Server error during merge. Please retry.'));
+        setErrorMsg(extractErrorMessage(data, "We couldn't start your summary. Please try again."));
       }
     } catch (e) {
       console.error('Merge request error:', e);
-      setErrorMsg('Connection error. Make sure the backend is running.');
+      setErrorMsg(CONNECTION_ERROR);
     } finally {
       setLoading(false);
       setIsMerging(false);

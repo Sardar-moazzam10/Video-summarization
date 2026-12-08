@@ -14,7 +14,23 @@ import { extractErrorMessage, extractErrorDetail } from './apiError.js';
 
 describe('extractErrorMessage', () => {
   test('plain string detail passes through', () => {
-    expect(extractErrorMessage({ detail: 'Job not found' })).toBe('Job not found');
+    expect(extractErrorMessage({ detail: 'This summary is still being made.' })).toBe('This summary is still being made.');
+  });
+
+  test.each([
+    'Job not found',
+    'Transcript fetch failed with HTTP 500',
+    'Backend server is unreachable. Please verify it is running on http://localhost:8000.',
+    'Ollama model timed out',
+    'candidate_idx is out of range for this job',
+    'Invalid or expired token',
+    'Internal Server Error',
+    "KeyError: {'video_id'}",
+  ])('developer text is never shown: %s', (detail) => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(extractErrorMessage({ detail }, 'fallback')).toBe('fallback');
+    expect(extractErrorMessage({ detail: { message: detail } }, 'fallback')).toBe('fallback');
+    console.warn.mockRestore();
   });
 
   test('structured object detail yields its human message, never the object', () => {
@@ -33,16 +49,16 @@ describe('extractErrorMessage', () => {
     expect(out).toBe('This video is only 5m 20s long. Please choose 5 minutes or less.');
   });
 
-  test("FastAPI's validation array is joined, not rendered raw", () => {
+  test("FastAPI's validation array names fields, so the caller's sentence is shown", () => {
     const body = {
       detail: [
         { loc: ['body', 'target_duration_minutes'], msg: 'Input should be >= 5', type: 'greater_than_equal' },
         { loc: ['body', 'video_ids'], msg: 'Field required', type: 'missing' },
       ],
     };
-    const out = extractErrorMessage(body);
-    expect(typeof out).toBe('string');
-    expect(out).toBe('Input should be >= 5. Field required');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(extractErrorMessage(body, 'Please check and try again.')).toBe('Please check and try again.');
+    console.warn.mockRestore();
   });
 
   test.each([

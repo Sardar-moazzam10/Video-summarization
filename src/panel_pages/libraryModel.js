@@ -53,7 +53,7 @@ export const toCard = (item) => {
   const ids = type === 'merge' || type === 'search' ? videoIds
     : type === 'reel' ? [item.video_id] : [item.videoId];
   const thumbs = ids.map(thumbUrl).filter(Boolean).slice(0, 3);
-  let title = item.title || item.query || item.videoId || 'Untitled';
+  let title = item.title || item.query || 'Untitled video';
   let meta = '';
   if (type === 'merge') {
     const n = videoIds.length || item.videoCount || 1;

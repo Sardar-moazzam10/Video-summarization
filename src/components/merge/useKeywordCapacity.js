@@ -27,7 +27,7 @@ export const useKeywordCapacity = (videoIds, keywords, enabled) => {
     const timer = setTimeout(() => authenticatedFetch(API.MERGE_KEYWORD_CAPACITY(idsKey.split(','), keywordsKey.split(',')), {
       signal: controller.signal,
     })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`keyword check failed (${res.status})`))))
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`keyword check failed (${res.status})`)))) // not shown to users: logged, then replaced by a plain message
       .then((data) => setState({ status: data.status, data }))
       .catch((err) => {
         if (controller.signal.aborted) return;

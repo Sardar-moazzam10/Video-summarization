@@ -175,7 +175,7 @@ describe('help answers', () => {
   test('chat is described as available, and Reels has an answer', () => {
     expect(KNOWLEDGE_BASE['Can I chat with the video?'].answer).toMatch(/Ask the video/);
     expect(KNOWLEDGE_BASE['Can I chat with the video?'].answer).not.toMatch(/unavailable/i);
-    expect(KNOWLEDGE_BASE['How do I make a reel?'].answer).toMatch(/\/reels/);
+    expect(KNOWLEDGE_BASE['How do I make a reel?'].answer).toMatch(/\*\*Reels\*\*/);
   });
 });
 

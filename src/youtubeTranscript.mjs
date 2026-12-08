@@ -1,4 +1,5 @@
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
+import { CONNECTION_ERROR, userSafe } from './utils/apiError.js';
 
 /**
  * Normalizes text for robust comparison:
@@ -51,7 +52,7 @@ export const fetchTranscript = async (videoId, options = {}) => {
 
     if (!response.ok) {
       if (response.status === 401) {
-        const err = new Error('Authentication expired or invalid. Please log in again.');
+        const err = new Error('Your session has ended. Please log in again.');
         err.status = 401;
         throw err;
       }
@@ -60,7 +61,8 @@ export const fetchTranscript = async (videoId, options = {}) => {
         return [];
       }
       const body = await response.json().catch(() => ({}));
-      const err = new Error(typeof body?.detail === 'string' ? body.detail : `Transcript fetch failed with HTTP ${response.status}`);
+      console.warn(`[Transcript] ${videoId} failed with status ${response.status}`, body);
+      const err = new Error(userSafe(body?.detail, "Couldn't load this video's transcript. Please try again."));
       err.status = response.status;
       throw err;
     }
@@ -79,7 +81,7 @@ export const fetchTranscript = async (videoId, options = {}) => {
     if (error.status) throw error;
 
     if (error.message && (error.message.includes('Failed to fetch') || error.message.includes('NetworkError'))) {
-      const netErr = new Error('Backend server is unreachable. Please verify it is running on http://localhost:8000.');
+      const netErr = new Error(CONNECTION_ERROR);
       netErr.isNetworkError = true;
       throw netErr;
     }

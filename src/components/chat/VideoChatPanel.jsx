@@ -116,10 +116,11 @@ export default function VideoChatPanel({ mergeId, onSeek }) {
 
       setMessages((prev) => [...prev, botMessage]);
     } catch (err) {
+      console.error('Chat answer failed:', err);
       const errorMessage = {
         id: Date.now() + 1,
         sender: 'assistant',
-        text: 'Sorry, I encountered an error while searching the video evidence. Please try again.',
+        text: "Sorry, I couldn't answer that. Please try again.",
         citations: [],
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
@@ -188,7 +189,7 @@ export default function VideoChatPanel({ mergeId, onSeek }) {
                     ) : (
                       <>
                         {m.confidence && m.found !== undefined && (
-                          <span className={`vc-conf ${m.confidence === 'high' ? 'high' : 'med'}`}>● {String(m.confidence).toUpperCase()} CONFIDENCE</span>
+                          <span className={`vc-conf ${m.confidence === 'high' ? 'high' : 'med'}`}>● {m.confidence === 'high' ? 'Clearly said in the video' : 'Partly said in the video'}</span>
                         )}
                         <p className="vc-ans">{m.text}</p>
                         {m.citations && m.citations.map((c, i) => (

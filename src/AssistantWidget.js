@@ -8,7 +8,7 @@ import { searchVideos, startSummary, startReel, askVideo, REEL_SUMMARY_MINUTES }
 import './AssistantWidget.css';
 
 // =====================================================
-// KNOWLEDGE BASE — full, accurate, no Gemini references
+// KNOWLEDGE BASE — plain words for users; never names models, routes or internals
 // =====================================================
 
 export const INITIAL_OPTIONS = [
@@ -34,7 +34,7 @@ export const KNOWLEDGE_BASE = {
   // ── GETTING STARTED ───────────────────────────────
   "How do I get started?": {
     answer:
-      "Here is the step-by-step flow:\n\n**1. Create an account** → go to /signup and fill in name, email, username and password\n**2. Verify your email** → enter the 6-digit code at /verify-code\n**3. Log in** → you land on the Search page\n**4. Find videos** → use **Search**, **Keyword search** or **Discover** in the sidebar\n**5. Select your videos** → click a video card to select it; the selection bar shows how many you can combine\n**6. Choose a length** → 5, 10, 15, 20 or 30 minutes\n**7. Click Summarize** → progress is shown live\n**8. Get results** → summary, key points, chapters, quotes, highlight video and Ask the video",
+      "Here is the step-by-step flow:\n\n**1. Create an account** → click **Sign up** and fill in name, email, username and password\n**2. Verify your email** → enter the 6-digit code we email you\n**3. Log in** → you land on the Search page\n**4. Find videos** → use **Search**, **Keyword search** or **Discover** in the sidebar\n**5. Select your videos** → click a video card to select it; the selection bar shows how many you can combine\n**6. Choose a length** → 5, 10, 15, 20 or 30 minutes\n**7. Click Summarize** → progress is shown live\n**8. Get results** → summary, key points, chapters, quotes, highlight video and Ask the video",
     followUps: [
       "How do I find videos?",
       "What output durations are available?",
@@ -77,7 +77,7 @@ export const KNOWLEDGE_BASE = {
   // ── PROCESSING STAGES ─────────────────────────────
   "How does the processing work?": {
     answer:
-      "After you click Summarize, the page shows live progress in four steps:\n\n**1. Reading the transcripts** — captions for every source\n**2. Understanding the content** — topics and structure\n**3. Selecting the best moments** — key concepts and clips\n**4. Creating the video and summary** — highlight video, chapters and takeaways\n\nYou can leave the page and come back; the job keeps running in the background.",
+      "After you click Summarize, the page shows live progress in four steps:\n\n**1. Reading the transcripts** — captions for every source\n**2. Understanding the content** — topics and structure\n**3. Selecting the best moments** — key concepts and clips\n**4. Creating the video and summary** — highlight video, chapters and takeaways\n\nYou can leave the page and come back; your summary keeps being made in the background.",
     followUps: [
       "How long does processing take?",
       "What features are on the results page?",
@@ -87,7 +87,7 @@ export const KNOWLEDGE_BASE = {
 
   "How long does processing take?": {
     answer:
-      "It depends on how long the source videos are, the length you chose, and how busy the server is. Short videos finish sooner than long podcasts, and videos that need speech recovery take longer.\n\nYou can leave the page and come back. The job keeps running, and finished work is in your Library.",
+      "It depends on how long the source videos are, the length you chose, and how busy VidFusion is. Short videos finish sooner than long podcasts, and videos that need speech recovery take longer.\n\nYou can leave the page and come back. Your summary keeps being made, and finished work is in your Library.",
     followUps: [
       "What features are on the results page?",
       "How does the highlight video work?",
@@ -113,7 +113,7 @@ export const KNOWLEDGE_BASE = {
     followUps: [
       "Can I chat with the video?",
       "What can I download?",
-      "What AI models are used?",
+      "How are summaries made?",
     ],
   },
 
@@ -122,7 +122,7 @@ export const KNOWLEDGE_BASE = {
     answer:
       "Yes. Open a finished result and choose the **Ask the video** tab. Ask a question and the answer is built from real passages of the video's transcript, with timestamps you can click to jump to that moment. It also follows your earlier questions in the same chat.",
     followUps: [
-      "What AI models are used?",
+      "How are summaries made?",
       "What can I download?",
       "How do I view the raw transcript?",
     ],
@@ -130,7 +130,7 @@ export const KNOWLEDGE_BASE = {
 
   // ── REELS ─────────────────────────────────────────
   "How do I make a reel?": {
-    answer: "Open **Reels** in the sidebar (/reels). There are two ways:\n\n• **Search a video** on that page and click **Get reels**. VidFusion finds its strongest moments and opens them in the reel studio.\n• **Pick a summary you already made** from \"Make a reel from a summary\".\n\nIn the studio you choose a moment and render a vertical short for Shorts, Reels or TikTok. Finished reels are saved under **My reels**. The video must be longer than 5 minutes.",
+    answer: "Open **Reels** in the sidebar. There are two ways:\n\n• **Search a video** on that page and click **Get reels**. VidFusion finds its strongest moments and opens them in the reel studio.\n• **Pick a summary you already made** from \"Make a reel from a summary\".\n\nIn the studio you choose a moment and render a vertical short for Shorts, Reels or TikTok. Finished reels are saved under **My reels**. The video must be longer than 5 minutes.",
     followUps: [
       "How do I find videos?",
       "What can I download?",
@@ -152,7 +152,7 @@ export const KNOWLEDGE_BASE = {
   // ── TRANSCRIPT VIEWER ─────────────────────────────
   "How do I view the raw transcript?": {
     answer:
-      "Go to **Transcripts** in the sidebar (or directly to /transcript-viewer).\n\nYou'll see the word-for-word transcript of any YouTube video with timestamps. Use this when:\n• You want to read the original content yourself\n• You want to find the exact quote and timestamp\n• You want to verify the summary is accurate\n\nYou can also go to /transcript-viewer/{videoId} to jump directly to a specific video's transcript.",
+      "Go to **Transcripts** in the sidebar.\n\nYou'll see the word-for-word transcript of any YouTube video with timestamps. Use this when:\n• You want to read the original content yourself\n• You want to find the exact quote and timestamp\n• You want to verify the summary is accurate",
     followUps: [
       "What is in my account history?",
       "How do I manage my account?",
@@ -163,7 +163,7 @@ export const KNOWLEDGE_BASE = {
   // ── USER PANEL ────────────────────────────────────
   "What is in my account history?": {
     answer:
-      "Your history page (/history) tracks everything you do on VidFusion:\n\n• **Summaries** — every merge/summarization job you ran (click to reopen results)\n• **Searches** — every query you typed in the Search page\n• **Watched** — videos you opened in the video player\n• **Transcripts** — transcripts you viewed\n\nAll entries are clickable — summaries reopen the results, searches re-run the query. You can also clear your history from this page.",
+      "Your **Library** tracks everything you do on VidFusion:\n\n• **Summaries** — every summary you made (click to reopen results)\n• **Searches** — every query you typed in the Search page\n• **Watched** — videos you opened in the video player\n• **Transcripts** — transcripts you viewed\n\nAll entries are clickable — summaries reopen the results, searches re-run the query. You can also clear your history from this page.",
     followUps: [
       "How do I manage my account?",
       "How do I change my password?",
@@ -173,7 +173,7 @@ export const KNOWLEDGE_BASE = {
 
   "How do I manage my account?": {
     answer:
-      "Use the sidebar: **Settings** for your account and password, **Library** for your work.\n\n**Settings → Account (/account-info)**\n• View and update your name and email\n• See your account creation date\n\n**Settings → Security (/security)**\n• Change your password (requires current password to confirm)\n\n**Library (/history)**\n• All your searches, summaries, watched videos, and transcript views\n• Filter by type; click any entry to revisit it",
+      "Use the sidebar: **Settings** for your account and password, **Library** for your work.\n\n**Settings → Account**\n• View and update your name and email\n• See your account creation date\n\n**Settings → Security**\n• Change your password (requires current password to confirm)\n\n**Library**\n• All your searches, summaries, watched videos, and transcript views\n• Filter by type; click any entry to revisit it",
     followUps: [
       "How do I change my password?",
       "What is in my account history?",
@@ -183,7 +183,7 @@ export const KNOWLEDGE_BASE = {
 
   "How do I change my password?": {
     answer:
-      "Go to **Settings → Security** (or /security directly).\n\nEnter your current password, then your new password twice. Click Save. If you forgot your password, use the **Forgot Password** link on the login page:\n\n/forgot-password → enter email → receive 6-digit code → /verify-code → /reset-password → done.",
+      "Go to **Settings → Security**.\n\nEnter your current password, then your new password twice. Click Save. If you forgot your password, use the **Forgot Password** link on the login page:\n\nenter your email, type the 6-digit code we send you, then choose a new password.",
     followUps: [
       "How do I manage my account?",
       "How do I get started?",
@@ -191,10 +191,10 @@ export const KNOWLEDGE_BASE = {
     ],
   },
 
-  // ── AI MODELS ─────────────────────────────────────
-  "What AI models are used?": {
+  // ── HOW SUMMARIES ARE MADE ─────────────────────────────────────
+  "How are summaries made?": {
     answer:
-      "VidFusion combines AI models with local text analysis:\n\n**DistilBART** — creates concise written summaries\n**BGE embeddings** — support semantic understanding and relevance ranking\n**FAISS** — indexes transcript segments for similarity search\n**Whisper** — transcribes speech and recovers non-English audio as English\n**NLLB-200** — an additional translation fallback for supported languages\n**CLIP ViT-B/16** — scores video frames for visual relevance\n**TF-IDF** — helps identify key ideas and prepare summary details",
+      "VidFusion reads each video's transcript and keeps the speaker's own most important sentences, so the summary never adds words they did not say.\n\nIt then finds the moments where those points are spoken and joins them into the highlight video. Answers in **Ask the video** also come from the transcript, with timestamps you can check.",
     followUps: [
       "How does the processing work?",
       "How does the highlight video work?",
@@ -205,7 +205,7 @@ export const KNOWLEDGE_BASE = {
   // ── TROUBLESHOOTING ───────────────────────────────
   "What if the video fails or gets stuck?": {
     answer:
-      "A few common situations:\n\n**Stuck at a stage for 10+ min** — the job has a timeout system. If a stage (such as transcript recovery or video download) times out, it can fall back and continue.\n\n**'Something went wrong' banner** — the summary and audio may still be available even if video rendering failed.\n\n**Stuck during video generation** — this may mean a source download or rendering step timed out. Try a shorter or different video.\n\n**Non-English video** — VidFusion detects the transcript language and uses Whisper for multilingual recovery. If recovery is unavailable, the result may be limited.",
+      "A few common situations:\n\n**Stuck at a step for 10+ min** — each step has a time limit. If one runs out, VidFusion moves on with what it has.\n\n**'Something went wrong' banner** — the summary and audio may still be available even if video rendering failed.\n\n**Stuck during video generation** — this may mean a source download or rendering step timed out. Try a shorter or different video.\n\n**Non-English video** — written summaries are in English. For other languages you may get the highlight video only.",
     followUps: [
       "How long does processing take?",
       "What features are on the results page?",

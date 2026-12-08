@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QualityPanel from '../../QualityPanel.js';
 import RightsPanel from '../rights/RightsPanel.jsx';
 import VideoChatPanel from '../chat/VideoChatPanel.jsx';
-import { formatCompressionMetric, resolveTopicsList } from '../../utils/resultMetrics.js';
+import { resolveTopicsList } from '../../utils/resultMetrics.js';
+import { userSafe } from '../../utils/apiError.js';
 import './result.css';
 
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -109,9 +110,6 @@ export default function ResultLayout({
     document.getElementById(`rv-tab-${next.id}`)?.focus();
   };
 
-  const retained = metadata
-    ? formatCompressionMetric(metadata.compression_ratio, metadata.total_source_words, metadata.output_words)
-    : '—';
   const statusOk = isFinal && !summaryUnavailable;
   // The scorecard is computed in the background; until real scores arrive show "measuring", not "Unknown".
   const qualityReady = Boolean(quality) && !quality.unavailable && quality.evaluation_state !== 'running'
@@ -184,7 +182,6 @@ export default function ResultLayout({
             {jobQuery && <span className="rv-chip topic">Topic <b>“{jobQuery}”</b></span>}
             {videoIds.length > 0 && <span className="rv-chip">{videoIds.length} {videoIds.length === 1 ? 'video' : 'videos'}</span>}
             {summaryMinutes > 0 && <span className="rv-chip">{summaryMinutes} min summary</span>}
-            {richOutput?.style_applied && <span className="rv-chip">Style: {richOutput.style_applied}</span>}
             {qualityReady && (
               <button type="button" className="rv-chip rv-chip--btn" onClick={() => openTab('trust')}>
                 Quality: {scoreTone(quality.summary_score)[1]}
@@ -210,7 +207,7 @@ export default function ResultLayout({
                 <button type="button" role="menuitem" onClick={() => onMediaDownload('audio_download_url')}>Download Audio <small>.mp3</small></button>
               )}
               {!downloadAllowed && (
-                <button type="button" role="menuitem" className="locked" aria-disabled="true" title="Media download is not allowed by product policy for this source">Media files locked <small>🔒</small></button>
+                <button type="button" role="menuitem" className="locked" aria-disabled="true" title="The video owners have not allowed downloads">Media files locked <small>🔒</small></button>
               )}
             </div>
           </div>
@@ -220,7 +217,7 @@ export default function ResultLayout({
       {warning && (
         <div className="rv-banner" role="alert">
           <span aria-hidden="true">!</span>
-          <div><h4>Video Warning</h4><p>{warning}</p></div>
+          <div><h4>Heads up</h4><p>{userSafe(warning, 'Part of this summary could not be made.')}</p></div>
         </div>
       )}
 
@@ -304,7 +301,7 @@ export default function ResultLayout({
             </div>
             {!summaryPending && !summaryUnavailable && metadata?.output_words ? (
               <div className="rv-meta">
-                <span>{metadata.output_words} words{retained !== '—' ? ` · ${retained} of the source text` : ''}</span>
+                <span>{metadata.output_words} words</span>
               </div>
             ) : null}
           </div>
@@ -417,16 +414,16 @@ export default function ResultLayout({
       {/* QUALITY & RIGHTS */}
       {isFinal && (
         <section className="rv-panel" role="tabpanel" id="rv-panel-trust" aria-labelledby="rv-tab-trust" hidden={activeTab !== 'trust'}>
-          <div className="rv-cols two" style={{ alignItems: 'start' }}>
+          {/* Stacked, each full width: side by side, the short quality card left a tall empty column. */}
+          <div className="rv-cols">
             <div>
               {!summaryUnavailable && <QualityPanel mergeId={mergeId} delay={0.18} onData={setQuality} />}
               {summaryUnavailable && (
                 <div className="rv-card rv-pad" style={{ borderColor: 'rgba(245,158,11,0.2)', background: 'rgba(245,158,11,0.04)' }}>
                   <h3 style={{ color: '#f59e0b' }}>Quality Check Unavailable</h3>
                   <p className="rv-note" style={{ margin: 0 }}>
-                    Quality evaluation requires a written summary. No summary was generated
-                    because the transcript language ({displayLanguage(resultData.detected_language)}) is not
-                    supported. VidFusion currently supports English-language summarization.
+                    There is no written summary to check: VidFusion writes summaries in English, and this
+                    video is in {displayLanguage(resultData.detected_language)}.
                   </p>
                 </div>
               )}

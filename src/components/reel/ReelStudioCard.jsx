@@ -4,6 +4,7 @@ import ReelPreviewModal from './ReelPreviewModal.jsx';
 import useSessionState from '../../utils/useSessionState.js';
 import ShellIcon from '../../shell/ShellIcon.jsx';
 import { thumbUrl } from '../../panel_pages/libraryModel.js';
+import { extractErrorMessage, userSafe } from '../../utils/apiError.js';
 import './reel.css';
 
 // The preview link is signed for 15 minutes; a stored reel older than this would not play.
@@ -93,8 +94,7 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        const detail = Array.isArray(errData.detail) ? errData.detail.map((d) => d.msg).join('; ') : errData.detail;
-        throw new Error(detail || 'Failed to render 9:16 reel');
+        throw new Error(extractErrorMessage(errData, "We couldn't make this reel. Please try again."));
       }
 
       const data = await res.json();
@@ -102,7 +102,7 @@ export default function ReelStudioCard({ mergeId, onAvailability }) {
       setModalOpen(true);
     } catch (err) {
       console.error('Reel generation error:', err);
-      setError(err.message || 'Error rendering reel. Please try again.');
+      setError(userSafe(err.message, "We couldn't make this reel. Please try again."));
     } finally {
       setIsRendering(false);
     }

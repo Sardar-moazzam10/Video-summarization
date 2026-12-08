@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
-import { extractErrorMessage } from './utils/apiError.js';
+import { extractErrorMessage, userSafe } from './utils/apiError.js';
 
 /**
  * Quality scorecard panel — shows TWO separate scores for a completed job:
@@ -52,15 +52,14 @@ function ScoreDial({ label, sublabel, score }) {
 }
 
 function DetailList({ title, items }) {
-  if (!items || items.length === 0) return null;
+  const texts = (items || []).map((it) => (typeof it === 'string' ? it : it?.text)).filter(Boolean);
+  if (texts.length === 0) return null;
   return (
     <div style={{ marginTop: 10 }}>
       <span style={panelStyles.detailTitle}>{title}</span>
       <ul style={panelStyles.detailUl}>
-        {items.slice(0, 5).map((it, i) => (
-          <li key={i} style={panelStyles.detailLi}>
-            {typeof it === 'string' ? it : (it.text || JSON.stringify(it))}
-          </li>
+        {texts.slice(0, 5).map((text, i) => (
+          <li key={i} style={panelStyles.detailLi}>{text}</li>
         ))}
       </ul>
     </div>
@@ -84,12 +83,12 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
       const res = await authenticatedFetch(url, { signal: controller.signal });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(extractErrorMessage(body, `Evaluation failed (${res.status})`));
+        throw new Error(extractErrorMessage(body, "Couldn't check the quality of this summary. Please try again later."));
       }
       return res.json();
     } catch (error) {
       if (error?.name === 'AbortError') {
-        throw new Error('Quality evaluation timed out and is unavailable.');
+        throw new Error('The quality check took too long. Please try again later.');
       }
       throw error;
     } finally {
@@ -103,7 +102,7 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
     setLoading(true);
     fetchScores(false)
       .then((d) => { if (alive) { setData(d); setError(''); onDataRef.current?.(d); } })
-      .catch((e) => { if (alive) setError(e.message); })
+      .catch((e) => { if (alive) setError(userSafe(e.message, "Couldn't check the quality of this summary. Please try again later.")); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [fetchScores]);
@@ -137,7 +136,7 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
       setData(d);
       onDataRef.current?.(d);
     } catch (e) {
-      setError(e.message);
+      setError(userSafe(e.message, "Couldn't check the quality of this summary. Please try again later."));
     } finally {
       setAnalyzing(false);
     }
@@ -158,7 +157,7 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
     return (
       <motion.div style={panelStyles.card} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }}>
         <div style={panelStyles.header}><span style={panelStyles.title}>Quality Check</span></div>
-        <p style={{ ...panelStyles.muted, color: '#f59e0b' }}>Could not evaluate: {error}</p>
+        <p style={{ ...panelStyles.muted, color: '#f59e0b' }}>{error}</p>
       </motion.div>
     );
   }
@@ -173,7 +172,10 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
           <span style={panelStyles.title}>Quality Check Unavailable</span>
         </div>
         <p style={{ ...panelStyles.muted, marginTop: 6 }}>
-          {data.reason || 'Quality evaluation unavailable — no written summary was generated for this language.'}
+          {/* Results saved before the reasons were reworded carry technical text; the state says what happened. */}
+          {['unavailable', 'failed'].includes(data.evaluation_state)
+            ? "We couldn't check the quality of this summary. Please try again later."
+            : userSafe(data.reason, 'No written summary was made for this video’s language, so there is nothing to check.')}
         </p>
       </motion.div>
     );
@@ -196,14 +198,16 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
         </svg>
         <span style={panelStyles.title}>Quality Check</span>
-        <span style={panelStyles.badgeMode}>{data.llm_used ? 'Detailed' : 'Standard'}</span>
+        {data.llm_used && <span style={panelStyles.badgeMode}>Detailed check</span>}
       </div>
 
       <p style={panelStyles.intro}>
-        Estimates text coverage against the source transcript and support for summary points in the selected clips.
-        These scores do not verify rendered audio, language, or visual quality.
+        How much of the videos the summary covers, and whether the clips back up its points.
+        It does not check sound or picture quality.
       </p>
 
+      {/* Scores beside their verdicts on a wide screen, stacked on a narrow one. */}
+      <div style={panelStyles.body}>
       <div style={panelStyles.dials}>
         <ScoreDial
           label="AI Summary"
@@ -223,6 +227,7 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
       <div style={panelStyles.verdicts}>
         {a.verdict && <p style={panelStyles.verdict}><b style={{ color: scoreColor(data.summary_score) }}>Summary:</b> {a.verdict}</p>}
         {videoChecked && b.verdict && <p style={panelStyles.verdict}><b style={{ color: scoreColor(data.video_score) }}>Video:</b> {b.verdict}</p>}
+      </div>
       </div>
 
       {/* Detailed findings only appear when detailed analysis is available */}
@@ -269,8 +274,9 @@ const panelStyles = {
     background: 'rgba(255,255,255,0.06)', padding: '3px 8px', borderRadius: 20,
   },
   intro: { fontSize: 12.5, color: 'rgba(255,255,255,0.6)', margin: '0 0 16px', lineHeight: 1.5 },
-  dials: { display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' },
-  verdicts: { marginTop: 16 },
+  body: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 28px' },
+  dials: { display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap', flex: '0 1 auto' },
+  verdicts: { flex: '1 1 280px', minWidth: 0 },
   verdict: { fontSize: 12.5, color: 'rgba(255,255,255,0.7)', margin: '4px 0', lineHeight: 1.45 },
   details: { marginTop: 8, borderTop: '1px solid rgba(255,255,255,0.07)', paddingTop: 8 },
   detailTitle: { fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.75)' },

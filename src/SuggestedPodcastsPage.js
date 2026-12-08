@@ -12,7 +12,7 @@ import PageGuide from './components/ui/PageGuide.jsx';
 import RecentWork from './components/ui/RecentWork.jsx';
 import './SuggestedPage.css';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
-import { extractErrorMessage } from './utils/apiError.js';
+import { CONNECTION_ERROR, extractErrorMessage, userSafe } from './utils/apiError.js';
 import useSessionState, { clearSessionState } from './utils/useSessionState.js';
 
 const suggestedTopics = [
@@ -83,7 +83,7 @@ const SuggestedPodcastsPage = () => {
       setVideos(fetchedVideos);
     } catch (err) {
       console.error('Discover search failed:', err);
-      setError(err?.message || 'Failed to fetch videos. Please try again.');
+      setError(userSafe(err?.message, 'Failed to fetch videos. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -144,10 +144,10 @@ const SuggestedPodcastsPage = () => {
         clearSessionState('discover:topic', 'discover:videos', 'discover:selected');
         navigate(`/merged-player/${data.job_id}`);
       } else {
-        setError(extractErrorMessage(data, 'Server error. Please retry.'));
+        setError(extractErrorMessage(data, "We couldn't start your summary. Please try again."));
       }
     } catch {
-      setError('Connection error. Make sure the backend is running.');
+      setError(CONNECTION_ERROR);
     } finally {
       setIsSubmitting(false);
     }
@@ -160,7 +160,7 @@ const SuggestedPodcastsPage = () => {
     try {
       check = await checkSources(selectedForMerge);
     } catch {
-      setError('Connection error. Make sure the backend is running.');
+      setError(CONNECTION_ERROR);
       setIsSubmitting(false);
       return;
     }

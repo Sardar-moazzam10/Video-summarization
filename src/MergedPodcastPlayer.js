@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
-import { extractErrorMessage } from './utils/apiError.js';
+import { extractErrorMessage, userSafe } from './utils/apiError.js';
 import { getStepStatus, monotonicPercent, nextVisitedStages, progressStepIndex } from './utils/progressState.js';
 import ResultLayout from './components/result/ResultLayout.jsx';
 import GenerationProgress from './components/progress/GenerationProgress.jsx';
@@ -89,7 +89,7 @@ const MergedPodcastPlayer = () => {
   // (the result endpoint issues new tokens) instead of leaving a dead player.
   const renewMediaLinks = async () => {
     const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge/${mergeId}/result`);
-    if (!res.ok) throw new Error(`Result request failed (${res.status})`);
+    if (!res.ok) throw new Error(`Result request failed (${res.status})`); // not shown to users: logged, then replaced by a plain message
     const result = await res.json();
     setResultData(result);
     if (result.video_url) setVideoUrl(`${API_BASE_URL}${result.video_url}`);
@@ -171,7 +171,7 @@ const MergedPodcastPlayer = () => {
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge/${mergeId}`, { signal });
       if (pollGenerationRef.current !== generation) return;
-      if (!res.ok) throw new Error(`Status request failed (${res.status})`);
+      if (!res.ok) throw new Error(`Status request failed (${res.status})`); // not shown to users: logged, then replaced by a plain message
       const statusData = await res.json();
       if (pollGenerationRef.current !== generation) return;
       const currentStatus = statusData.status;
@@ -204,9 +204,9 @@ const MergedPodcastPlayer = () => {
       }
 
       if (TERMINAL_FAILURE_STATUSES.includes(currentStatus)) {
-        setError(statusData.error || (currentStatus === 'cancelled'
-          ? 'This job was cancelled.'
-          : 'An unknown error occurred.'));
+        setError(userSafe(statusData.error, currentStatus === 'cancelled'
+          ? 'This summary was cancelled.'
+          : "We couldn't make this summary. Please try again."));
         return;
       }
 
@@ -214,7 +214,7 @@ const MergedPodcastPlayer = () => {
         || ['ready', 'failed'].includes(statusData.text_component?.status);
       if (currentStatus === 'completed' || currentStatus === 'partial_success' || componentReady) {
         const resultRes = await authenticatedFetch(`${API_BASE_URL}/api/v1/merge/${mergeId}/result`);
-        if (!resultRes.ok) throw new Error(`Result request failed (${resultRes.status})`);
+        if (!resultRes.ok) throw new Error(`Result request failed (${resultRes.status})`); // not shown to users: logged, then replaced by a plain message
         const result = await resultRes.json();
         if (result.query) {
           setJobQuery(result.query);
@@ -249,7 +249,7 @@ const MergedPodcastPlayer = () => {
         if ((currentStatus === 'video_ready' || Boolean(statusData.has_video_ready) || ['summarizing', 'enriching', 'generating_voice'].includes(currentStatus)) && !videoFetchedRef.current) {
           authenticatedFetch(`${API_BASE_URL}/api/v1/merge/${mergeId}/result`)
             .then(async (videoRes) => {
-              if (!videoRes.ok) throw new Error(`Result request failed (${videoRes.status})`);
+              if (!videoRes.ok) throw new Error(`Result request failed (${videoRes.status})`); // not shown to users: logged, then replaced by a plain message
               const videoResult = await videoRes.json();
               if (videoResult.query) {
                 setJobQuery((prev) => prev || videoResult.query);
@@ -287,7 +287,7 @@ const MergedPodcastPlayer = () => {
         return;
       }
       setStatus('error');
-      setError('Connection to merge server failed. Check your connection and refresh to try again.');
+      setError('We lost the connection while making your summary. Check your internet and refresh the page.');
     }
   };
 
@@ -356,7 +356,7 @@ const MergedPodcastPlayer = () => {
   const pdfExportAllowed = resultData?.pdf_export_allowed === true;
   const showResults = isFinal || summaryPending || hasVideoReady || hasTextReady;
   const subtitleText = status === 'queued'
-    ? 'Job queued — worker will pick it up in a moment...'
+    ? 'Waiting to start. Your summary will begin in a moment…'
     : isProcessing
     ? (warning
         ? `Summary unavailable for this language — generating highlight video…`
@@ -368,7 +368,7 @@ const MergedPodcastPlayer = () => {
         ? 'Summary unavailable — unsupported transcript language'
         : 'Your summary is ready')
     : status === 'cancelled'
-    ? 'This job was cancelled'
+    ? 'This summary was cancelled'
     : 'Something went wrong';
 
   const saveToHistory = (resultData) => {
@@ -406,7 +406,7 @@ const MergedPodcastPlayer = () => {
         ...(videoIds.length > 0 && { video_ids: videoIds }),
         }),
       });
-      if (!res.ok) throw new Error(`Chat request failed (${res.status})`);
+      if (!res.ok) throw new Error(`Chat request failed (${res.status})`); // not shown to users: logged, then replaced by a plain message
       setChatAnswer(await res.json());
     } catch (err) {
       console.error('Chat error:', err);
@@ -432,7 +432,7 @@ const MergedPodcastPlayer = () => {
     // All sources, not just the first — a 3-video summary gets a 3-video reel.
     const sourceIds = videoIds.length > 0 ? videoIds : (videoId ? [videoId] : []);
     if (sourceIds.length === 0) {
-      setCompileError('No video ID found. Please re-process the video.');
+      setCompileError("We couldn't find the videos for this summary. Please make it again.");
       return;
     }
     setIsCompiling(true);
@@ -450,7 +450,7 @@ const MergedPodcastPlayer = () => {
         ...(jobQuery ? { query: jobQuery } : {}),
         }),
       });
-      if (!mergeRes.ok) throw new Error(`Merge request failed (${mergeRes.status})`);
+      if (!mergeRes.ok) throw new Error(`Merge request failed (${mergeRes.status})`); // not shown to users: logged, then replaced by a plain message
       const mergeData = await mergeRes.json();
       if (mergeData.job_id) {
         window.open(`/merged-player/${mergeData.job_id}`, '_blank');
@@ -471,7 +471,7 @@ const MergedPodcastPlayer = () => {
       <div style={styles.bgGradient} />
       <div style={styles.bgGrid} />
 
-      <div style={showResults ? { ...styles.container, maxWidth: '1240px' } : isProcessing ? { ...styles.container, maxWidth: '1028px' } : styles.container}>
+      <div style={showResults ? { ...styles.container, maxWidth: '1240px' } : isProcessing ? { ...styles.container, maxWidth: '1240px' } : styles.container}>
         {/* Header (the results view has its own header inside ResultLayout) */}
         {!showResults && !isProcessing && (
         <motion.div
@@ -874,7 +874,10 @@ const styles = {
     padding: '48px 32px',
     textAlign: 'center',
   },
+  // Flex, not text-align: the app's base CSS makes svg a block, which text-align does not centre.
   errorIcon: {
+    display: 'flex',
+    justifyContent: 'center',
     marginBottom: '16px',
   },
   errorTitle: {

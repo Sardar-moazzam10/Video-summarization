@@ -37,9 +37,9 @@ describe('fetchVideoSummary', () => {
     await expect(fetchVideoSummary('words')).rejects.toThrow('Too many requests. Wait a minute.');
   });
 
-  test('a network failure says the server could not be reached', async () => {
+  test('a network failure says VidFusion could not be reached', async () => {
     spy = jest.spyOn(api, 'authenticatedFetch').mockRejectedValue(new TypeError('Failed to fetch'));
-    await expect(fetchVideoSummary('words')).rejects.toThrow(/could not reach the server/i);
+    await expect(fetchVideoSummary('words')).rejects.toThrow(/can't reach VidFusion/i);
   });
 
   test('an aborted request resolves to null', async () => {

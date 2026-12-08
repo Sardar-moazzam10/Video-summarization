@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import useDialogA11y from '../../utils/useDialogA11y.js';
 import { API_BASE_URL, authenticatedFetch } from '../../config/api.js';
+import { userSafe } from '../../utils/apiError.js';
 
 // YouTube refusing our requests says nothing about the video, so it is stated
 // once in the heading instead of on every row.
@@ -17,7 +18,7 @@ export const preflightCopy = (pfData) => {
         ? 'Nothing has been started. Continue with the videos that are ready, or pick others.'
         : 'Nothing has been started. Pick other videos to summarize.',
     rowStatus: (info) =>
-      info.ready ? 'Ready' : info.error_code === BLOCKED ? 'Not checked' : info.error || 'No captions found',
+      info.ready ? 'Ready' : info.error_code === BLOCKED ? 'Not checked' : userSafe(info.error, 'No captions found'),
   };
 };
 
@@ -87,7 +88,7 @@ const PreflightDialog = ({ data, titleFor, onCancel, onContinue }) => {
                   }`}
                 >
                   <div className="truncate mr-2 font-medium min-w-0 flex-1">
-                    {info.ready ? '✓ ' : '✗ '} {titleFor(vid) || vid}
+                    {info.ready ? '✓ ' : '✗ '} {titleFor(vid) || 'Untitled video'}
                   </div>
                   {/* A long reason wraps instead of squeezing out the title. */}
                   <div className="text-[11px] opacity-80 max-w-[55%] text-right">

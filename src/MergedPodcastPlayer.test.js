@@ -489,7 +489,7 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
     for (let i = 0; i < 6; i += 1) await advance(16000);
 
     expect(screen.getByText('Processing Failed')).toBeInTheDocument();
-    expect(screen.getByText(/Connection to merge server failed/)).toBeInTheDocument();
+    expect(screen.getByText(/lost the connection while making your summary/)).toBeInTheDocument();
     expect(screen.queryByText('Processing your videos...')).not.toBeInTheDocument();
   });
 
@@ -518,7 +518,10 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
     expect(screen.queryByText('Your summary is ready')).not.toBeInTheDocument();
   });
 
-  test('a failed job shows its own reason, not a connection error', async () => {
+  test.each([
+    ['its own plain reason', 'None of these videos had captions we could use.', /None of these videos had captions/],
+    ['a plain sentence instead of an internal code', 'WORKER_INTERRUPTED: backend restarted before a safe resumable checkpoint', /We couldn't make this summary/],
+  ])('a failed job shows %s, not a connection error', async (_label, reason, shown) => {
     jest.useFakeTimers();
     authenticatedFetch.mockImplementation((url) => {
       if (url === RESULT_URL) return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) });
@@ -526,7 +529,7 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
         ok: true, status: 200,
         json: () => Promise.resolve({
           status: 'error',
-          error: 'WORKER_INTERRUPTED: backend restarted before a safe resumable checkpoint',
+          error: reason,
           text_component: { status: 'failed' },
         }),
       });
@@ -535,8 +538,9 @@ describe('MergedPodcastPlayer — terminal and failure states (regressions)', ()
     render(<MergedPodcastPlayer />);
     await advance(0);
 
-    expect(screen.getByText(/WORKER_INTERRUPTED/)).toBeInTheDocument();
-    expect(screen.queryByText(/Connection to merge server failed/)).not.toBeInTheDocument();
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(/WORKER_INTERRUPTED|backend/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/lost the connection while making your summary/)).not.toBeInTheDocument();
   });
 });
 

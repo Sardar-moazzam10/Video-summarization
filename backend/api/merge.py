@@ -1157,6 +1157,49 @@ async def get_job_status(
     )
 
 
+# A summary still being made is not deleted: the worker would write it back.
+_DELETABLE_STATUSES = {"completed", "partial_success", "error", "cancelled"}
+_JOB_FILES_ROOT = os.path.realpath("audio_cache")
+
+
+def _job_file(path: Optional[str], job_id: str) -> Optional[str]:
+    """A file this job owns: under audio_cache and named for the job, never a shared file."""
+    if not path:
+        return None
+    real = os.path.realpath(path)
+    if job_id not in os.path.basename(real) or os.path.commonpath([real, _JOB_FILES_ROOT]) != _JOB_FILES_ROOT:
+        return None
+    return real
+
+
+@router.delete("/{job_id}")
+async def delete_summary(job_id: str, current_user: dict = Depends(get_current_user)):
+    """Delete one of the owner's summaries everywhere: the job, its Library entries,
+    its reels and their files. Another user's job answers 404, as if it did not exist."""
+    job = await _get_owned_job(job_id, current_user)
+    if job.get("status") not in _DELETABLE_STATUSES:
+        raise HTTPException(409, "This summary is still being made. Delete it once it has finished.")
+
+    db = await get_database()
+    reels = await db["reels"].find({"job_id": job_id}, {"reel_id": 1}).to_list(length=None)
+    from .reel import _reel_path
+    files = [job.get("video_path"), job.get("audio_path"), job.get("subtitle_path")]
+    files += [str(_reel_path(job_id, r["reel_id"])) for r in reels if r.get("reel_id")]
+
+    await db["jobs"].delete_one({"job_id": job_id})
+    await db["reels"].delete_many({"job_id": job_id})
+    await db["history"].delete_many({"type": "merge", "jobId": job_id})
+    _active_jobs.pop(job_id, None)
+
+    for path in filter(None, (_job_file(p, job_id) for p in files)):
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError as exc:
+            logger.warning("Deleted summary %s but could not remove %s: %s", job_id, path, exc)
+    return {"success": True}
+
+
 @router.post("/{job_id}/retry-{output_type}")
 async def retry_output_component(
     job_id: str,
@@ -1496,17 +1539,18 @@ async def evaluate_job_quality(
         }})
         return report
     except asyncio.TimeoutError:
-        reason = f"Quality evaluation exceeded the {int(timeout_seconds)} second limit."
+        reason = "The quality check took too long. Please try again later."
         report = {"unavailable": True, "reason": reason,
                   "summary_score": None, "video_score": None,
                   "check_a": {}, "check_b": {}, "evaluation_state": "unavailable"}
         await jobs_collection.update_one({"job_id": job_id}, {"$set": {
             cache_field: report, "evaluation_state": "unavailable",
-            "evaluation_error": reason, "evaluation_updated_at": datetime.utcnow(),
+            "evaluation_error": f"timed out after {int(timeout_seconds)}s", "evaluation_updated_at": datetime.utcnow(),
         }})
         return report
     except Exception as exc:
-        reason = f"Quality evaluation failed: {type(exc).__name__}"
+        logger.exception("Quality evaluation failed for job %s", job_id)
+        reason = "We couldn't check the quality of this summary. Please try again later."
         report = {"unavailable": True, "reason": reason,
                   "summary_score": None, "video_score": None,
                   "check_a": {}, "check_b": {}, "evaluation_state": "failed"}

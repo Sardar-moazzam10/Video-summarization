@@ -4,6 +4,8 @@ import { API_BASE_URL, authenticatedFetch } from '../config/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import ShellIcon from '../shell/ShellIcon.jsx';
 import ReelPreviewModal from '../components/reel/ReelPreviewModal.jsx';
+import { deleteSummary } from '../utils/deleteSummary.js';
+import { userSafe } from '../utils/apiError.js';
 import {
   FILTERS, ORIGINS, ORIGIN_FILTERS, TYPES, countByFilter, countByOrigin, groupByDate, groupVersions,
   matchesQuery, parseTimestamp, reelToItem, targetFor, timeAgo, toCard,
@@ -32,7 +34,11 @@ function Thumb({ card }) {
   );
 }
 
+// A summary is deleted for good, so it asks first; other entries only leave the list.
+const deletesSummary = (card) => card.type === 'merge' && Boolean(card.raw.jobId);
+
 function LibraryCard({ card, onDelete, onOpenReel, expanded, onToggleVersions }) {
+  const [confirming, setConfirming] = useState(false);
   const target = targetFor(card.raw);
   const versions = card.versions?.length || 0;
   const body = (
@@ -59,9 +65,21 @@ function LibraryCard({ card, onDelete, onOpenReel, expanded, onToggleVersions })
           {expanded ? 'Hide older versions' : `${versions + 1} versions`}
         </button>
       )}
-      <button type="button" className="vf-lib-del" onClick={() => onDelete(card)} aria-label={`Remove ${card.title} from library`}>
-        <ShellIcon name="trash" size={16} />
-      </button>
+      {confirming ? (
+        <div className="vf-lib-delconfirm" role="alertdialog" aria-label={`Delete ${card.title}`}>
+          <span>Delete this summary everywhere?</span>
+          <button type="button" className="vf-lib-danger" onClick={() => { setConfirming(false); onDelete(card); }}>Delete</button>
+          <button type="button" className="vf-lib-ghost" onClick={() => setConfirming(false)}>Keep</button>
+        </div>
+      ) : (
+        <button
+          type="button" className="vf-lib-del"
+          onClick={() => (deletesSummary(card) ? setConfirming(true) : onDelete(card))}
+          aria-label={deletesSummary(card) ? `Delete the summary ${card.title}` : `Remove ${card.title} from library`}
+        >
+          <ShellIcon name="trash" size={16} />
+        </button>
+      )}
     </li>
   );
 }
@@ -172,6 +190,19 @@ export default function HistoryPage() {
   const remove = async (card) => {
     if (card.type === 'reel') { await removeReel(card); return; }
     const before = rows;
+    if (deletesSummary(card)) {
+      const jobId = card.raw.jobId;
+      setRows((prev) => prev.filter((r) => r.jobId !== jobId));
+      try {
+        await deleteSummary(jobId);
+        setReels((prev) => prev.filter((r) => r.job_id !== jobId));
+      } catch (err) {
+        console.error('Could not delete the summary:', err);
+        setRows(before);
+        showToast(userSafe(err.message, 'Could not delete that summary. Please try again.'), 'error');
+      }
+      return;
+    }
     setRows((prev) => prev.filter((r) => r !== card.raw));
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/v1/auth/user-history/delete-one`, {

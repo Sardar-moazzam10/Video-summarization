@@ -15,7 +15,7 @@ const RightsBadge = ({ rights, className = '' }) => {
       <span
         data-testid="rights-badge-unverified"
         className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-dark-700/80 text-dark-300 border border-dark-600 ${className}`}
-        title="Rights not verified with YouTube API"
+        title="We have not checked this video's license on YouTube yet"
       >
         Rights not verified
       </span>
@@ -45,7 +45,7 @@ const RightsBadge = ({ rights, className = '' }) => {
       <span
         data-testid="rights-badge-standard"
         className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-dark-800 text-dark-400 border border-dark-600 ${className}`}
-        title="Standard YouTube License — public redistribution restricted without explicit grant"
+        title="Standard YouTube license: the owner has not allowed reuse"
       >
         <span className="flex flex-col leading-tight">
           <span>Standard License</span>

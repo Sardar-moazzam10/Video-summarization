@@ -230,7 +230,6 @@ function Hero({ cta }) {
           <div className={cx('hstage')}>
             <div className={cx('hbar')}>
               <span className={cx('lnk')}><Icon n="link" />youtube.com/watch…</span>
-              <span className={cx('lnk')}><Icon n="link" />youtube.com/watch…</span>
               <span className={cx('sp')} />
               <span className={cx('tag', 'bl')}>{step < 4 && <span className={cx('spin')} style={{ width: 12, height: 12 }} />}{DEMO_STATUS[step]}</span>
             </div>

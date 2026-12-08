@@ -72,3 +72,18 @@ test('a summary without a highlight video shows no empty video score and no deve
   expect(screen.queryByText('Clip Evidence')).toBeNull();
   expect(screen.queryByText(/clips-file/)).toBeNull();
 });
+
+test.each([
+  ['timed out', 'unavailable', 'Quality evaluation exceeded the 120 second limit.'],
+  ['crashed', 'failed', 'Quality evaluation failed: KeyError'],
+])('a check that %s says so in plain words, even with an old saved reason', async (_label, state, reason) => {
+  authenticatedFetch.mockImplementation(() => respond({
+    unavailable: true, reason, evaluation_state: state, summary_score: null, video_score: null, check_a: {}, check_b: {},
+  }));
+
+  render(<QualityPanel mergeId="job-1" />);
+  await act(async () => { for (let k = 0; k < 6; k += 1) await Promise.resolve(); });
+
+  expect(screen.getByText(/couldn't check the quality of this summary/)).toBeInTheDocument();
+  expect(screen.queryByText(/second limit|KeyError/)).toBeNull();
+});

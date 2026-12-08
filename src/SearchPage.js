@@ -9,7 +9,7 @@ import PreflightDialog, { checkSources } from './components/merge/PreflightDialo
 import './Background.css';
 import './search-page.css';
 import { API_BASE_URL, authenticatedFetch } from './config/api.js';
-import { extractErrorMessage } from './utils/apiError.js';
+import { CONNECTION_ERROR, extractErrorMessage, userSafe } from './utils/apiError.js';
 import { capSources, getSourceLimit, sourceLimitMessage, toggleSource, useSourceLimit } from './utils/sourceSelection.js';
 import { useToast } from './context/ToastContext.jsx';
 import { clearSession } from './utils/session.js';
@@ -125,7 +125,7 @@ const SearchPage = () => {
     } catch (e) {
       setVideos([]);
       setNoResults(false);
-      setErrorMsg(e?.message || 'Failed to fetch videos. Please try again.');
+      setErrorMsg(userSafe(e?.message, 'Failed to fetch videos. Please try again.'));
     } finally {
       setIsLoading(false);
       setIsSearching(false);
@@ -196,11 +196,11 @@ const SearchPage = () => {
         navigate(`/merged-player/${data.job_id}`);
       } else {
         setErrorMsg(
-          extractErrorMessage(data, 'Server error during summarization. Please retry.')
+          extractErrorMessage(data, "We couldn't start your summary. Please try again.")
         );
       }
     } catch {
-      setErrorMsg('Connection error. Make sure the backend is running.');
+      setErrorMsg(CONNECTION_ERROR);
     } finally {
       setIsLoading(false);
     }
@@ -234,7 +234,7 @@ const SearchPage = () => {
       // If all sources ready or single source, proceed to normal merge
       await executeMergeJob(selectedForMerge, durationMinutes, false);
     } catch {
-      setErrorMsg('Connection error. Make sure the backend is running.');
+      setErrorMsg(CONNECTION_ERROR);
       setIsLoading(false);
       setIsPreflighting(false);
     }
@@ -244,7 +244,7 @@ const SearchPage = () => {
     const readyIds = preflightData?.ready_video_ids || [];
     setPreflightData(null);
     if (!readyIds.length) {
-      setErrorMsg('No ready sources available to merge.');
+      setErrorMsg('None of the chosen videos can be used. Please pick other videos.');
       return;
     }
     await executeMergeJob(readyIds, pendingDuration, true);
