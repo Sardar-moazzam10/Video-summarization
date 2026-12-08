@@ -15,17 +15,16 @@ importance, and then let candidate segments compete on how well they explain
 those concepts. Nothing is hardcoded: the concepts come from the content, so
 the same code works on a lecture, an interview, or a cooking tutorial.
 
-Architecture (hierarchical — the whole transcript never goes to the LLM)
------------------------------------------------------------------------
+Architecture
+------------
     1. chunk the timestamped transcript into overlapping time windows
-    2. extract concepts per chunk with Ollama (JSON mode, one call per chunk)
+    2. extract keyphrase concepts per chunk with TF-IDF (no language model)
     3. embed concept names with SBERT and cluster near-duplicates
        ("overfitting" / "over-fitting" / "model memorises the training set")
     4. rank globally: importance x how many chunks support it x spread
     5. keep the timestamps every mention came from
 
 Fallbacks, in order:
-    Ollama unavailable / times out  -> TF-IDF keyphrase extraction (no LLM)
     SBERT unavailable               -> string-normalised merging
     Nothing works                   -> empty list; the optimizer then runs on
                                        semantic relevance + coverage alone
@@ -45,18 +44,12 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 
-# Words per LLM chunk.
-#
-# Sized for prompt-evaluation cost, not for context limits — llama3.2:3b has 8k
-# of context and would happily take three times this. On CPU the prompt is
-# evaluated token by token before a single output token appears, so chunk size
-# is close to a direct multiplier on latency. 450 words keeps a chunk to roughly
-# 600 tokens while still being long enough to contain a whole explanation.
+# Words per chunk: long enough to contain a whole explanation.
 CHUNK_WORDS = 450
 
 # Overlap between consecutive chunks. A concept introduced at the end of one
 # chunk and explained at the start of the next would otherwise be seen in
-# fragments by both calls and scored as weak in each.
+# fragments by both chunks and scored as weak in each.
 CHUNK_OVERLAP_RATIO = 0.15
 
 # Concept names closer than this in SBERT space are the same concept.
@@ -82,30 +75,6 @@ MIN_MERGE_SURVIVAL = 0.25
 # Below this many concepts the similarity distribution is too small to calibrate
 # against, so the absolute floor is used unchanged.
 MIN_CONCEPTS_FOR_ADAPTIVE = 8
-
-# Hard ceiling on LLM calls for one video, so a 3-hour source cannot make the
-# job run for an hour. Beyond this, chunks are sampled evenly across the
-# timeline rather than truncated to the start — truncating would reintroduce
-# exactly the beginning-bias this whole change exists to remove.
-MAX_LLM_CHUNKS = 14
-
-# Concurrent Ollama requests.
-#
-# Not a throughput knob — a correctness one. Ollama serialises generation, so
-# firing all 14 chunk requests at once puts twelve of them in a queue where they
-# burn their per-chunk timeout waiting rather than generating. Every chunk then
-# "times out" having produced nothing, and the whole stage falls back to TF-IDF
-# despite a healthy daemon. Two in flight keeps the daemon busy while leaving
-# each request's timeout measuring the thing it is supposed to measure.
-LLM_CONCURRENCY = 2
-
-# Token cap for one concept-extraction answer. Five concepts with names, reasons
-# and short quotes fit in roughly 300 tokens; the service default of 1536 lets a
-# small model ramble for minutes on CPU and then get killed by a timeout with
-# nothing to show. The prompt asks for JSON and Ollama's format:json stops at the
-# closing brace, so this cap is a backstop rather than the normal exit.
-CONCEPT_NUM_PREDICT = 512
-
 
 # A chunk counts as "discussing" a term only when the term's TF-IDF there is at
 # least this fraction of its strongest chunk. Below that it is a mention, not a
@@ -167,25 +136,6 @@ ll ve re td um uh ah oh hey yes no nah huh hmm so then now here there
 """.split())
 
 
-CONCEPT_PROMPT = """You are analysing part of a video transcript. Output ONLY valid JSON, no prose, no code fences.
-
-Identify the most important CONCEPTS actually discussed in this excerpt. A concept is a topic, idea, technique, or claim the speaker explains or argues for — not a passing mention, not a filler phrase, not the speaker's name.
-
-Return this exact shape:
-{{"concepts": [{{"concept": "<2-4 word name>", "importance": <0.0-1.0>, "reason": "<why it matters, one short sentence>", "evidence": "<a short quote from the excerpt>"}}]}}
-
-Rules:
-- At most {max_concepts} concepts. Fewer is fine if the excerpt is thin.
-- "importance" reflects how central the concept is to THIS excerpt.
-- Use the excerpt's own vocabulary for the concept name.
-- If the excerpt contains no real content (intro music, greetings, ads), return {{"concepts": []}}.
-
-EXCERPT (from {start_label} to {end_label}):
-{chunk_text}
-
-JSON:"""
-
-
 @dataclass(frozen=True)
 class ConceptOccurrence:
     """A specific occurrence of a concept grounded in a source video."""
@@ -217,7 +167,7 @@ class Concept:
     support: int = 1                      # how many chunks independently found it
     aliases: List[str] = field(default_factory=list)
     embedding: Optional[np.ndarray] = None
-    source: str = "llm"                   # "llm" or "tfidf"
+    source: str = "tfidf"
 
     def __post_init__(self):
         if self.occurrences and not self.timestamps:
@@ -266,7 +216,7 @@ class Concept:
 
 @dataclass
 class Chunk:
-    """A time-bounded window of transcript text handed to the LLM."""
+    """A time-bounded window of transcript text."""
     text: str
     start: float
     end: float
@@ -371,97 +321,8 @@ def build_chunks(
     return chunks
 
 
-def _sample_chunks_evenly(chunks: List[Chunk], limit: int) -> List[Chunk]:
-    """
-    Keep `limit` chunks spread across the whole timeline.
-
-    Truncating to the first N chunks would hand the LLM only the opening of the
-    video, which is the exact failure mode this module exists to prevent.
-    """
-    if len(chunks) <= limit:
-        return chunks
-    idxs = np.linspace(0, len(chunks) - 1, limit).round().astype(int)
-    return [chunks[i] for i in sorted(set(idxs.tolist()))]
-
-
 # =====================================================================
-# LLM EXTRACTION
-# =====================================================================
-
-def _fmt_time(seconds: float) -> str:
-    seconds = max(0, int(seconds))
-    return f"{seconds // 60:02d}:{seconds % 60:02d}"
-
-
-async def _extract_from_chunk(ollama, chunk: Chunk, max_concepts: int, timeout: float) -> List[Concept]:
-    """Run one Ollama call for one chunk. Returns [] on any failure."""
-    prompt = CONCEPT_PROMPT.format(
-        max_concepts=max_concepts,
-        start_label=_fmt_time(chunk.start),
-        end_label=_fmt_time(chunk.end),
-        chunk_text=chunk.text,
-    )
-    try:
-        # The HTTP timeout is set slightly BELOW the asyncio one on purpose, so
-        # httpx aborts the request and the worker thread ends. If the asyncio
-        # timeout fired first the coroutine would be cancelled while the thread
-        # carried on generating — holding a slot on a daemon that serialises
-        # requests, and starving every chunk behind it.
-        raw = await asyncio.wait_for(
-            asyncio.to_thread(
-                lambda: ollama._generate(
-                    prompt,
-                    expect_json=True,
-                    timeout=max(5.0, timeout - 2.0),
-                    num_predict=CONCEPT_NUM_PREDICT,
-                )
-            ),
-            timeout=timeout,
-        )
-    except asyncio.TimeoutError:
-        print(f"[Concepts] Chunk {chunk.index} timed out after {timeout}s")
-        return []
-    except Exception as exc:
-        print(f"[Concepts] Chunk {chunk.index} failed: {exc}")
-        return []
-
-    parsed = ollama._parse_json(raw) if raw else None
-    if not isinstance(parsed, dict):
-        return []
-
-    items = parsed.get("concepts")
-    if not isinstance(items, list):
-        return []
-
-    out: List[Concept] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("concept", "")).strip()
-        if not name or len(name) > 80:
-            continue
-        try:
-            importance = float(item.get("importance", 0.5))
-        except (TypeError, ValueError):
-            importance = 0.5
-        importance = float(np.clip(importance, 0.0, 1.0))
-        evidence = str(item.get("evidence", "")).strip()
-        ts_tuples = [(chunk.start, chunk.end)]
-        occs = [ConceptOccurrence(video_id=getattr(chunk, "video_id", ""), start=chunk.start, end=chunk.end)]
-        out.append(Concept(
-            name=name,
-            importance=importance,
-            reason=str(item.get("reason", "")).strip(),
-            evidence=[evidence] if evidence else [],
-            timestamps=ts_tuples,
-            occurrences=occs,
-            source="llm",
-        ))
-    return out
-
-
-# =====================================================================
-# TF-IDF FALLBACK (no LLM required)
+# TF-IDF KEYPHRASES
 # =====================================================================
 
 _CONTENT_WORD = re.compile(_TOKEN_PATTERN)
@@ -492,13 +353,12 @@ def _phrases(text: str, max_words: int = 3) -> List[str]:
 def extract_concepts_tfidf(chunks: List[Chunk], max_concepts: int = 20,
                            source_texts: Optional[Sequence[str]] = None) -> List[Concept]:
     """
-    Keyphrase concepts without an LLM.
+    Keyphrase concepts.
 
     Scores 1-3 word phrases by TF-IDF across chunks, which surfaces
     terms that are frequent in one part of the video but not uniformly present
-    everywhere — a decent proxy for "this section is about X". Quality is below
-    the LLM path, but it is deterministic, costs no time, and keeps the concept
-    signal alive on machines where Ollama is not running.
+    everywhere — a decent proxy for "this section is about X". Deterministic
+    and near-instant.
 
     `source_texts` is the transcript without chunk overlap, used to count how
     often a phrase is really said; without it the chunks are counted.
@@ -769,7 +629,7 @@ def rank_concepts(concepts: List[Concept], total_duration: float, top_k: int = 2
     """
     Global importance = local importance x breadth of support x temporal spread.
 
-    Support matters because a concept the LLM independently surfaced in five
+    Support matters because a concept that surfaced independently in five
     different chunks is more central than one it saw once. Spread matters
     because a concept discussed at 03:00 and again at 47:00 is a through-line of
     the video, not a digression. Both are damped (log / sqrt) so they tilt the
@@ -814,20 +674,16 @@ def rank_concepts(concepts: List[Concept], total_duration: float, top_k: int = 2
 _CACHE: Dict[str, List[Concept]] = {}
 
 
-def _cache_key(chunks: List[Chunk], use_llm: bool, max_concepts: int, **config) -> str:
+def _cache_key(chunks: List[Chunk], max_concepts: int, **config) -> str:
     from .cache_identity import content_key
-    return content_key(["concept-v3", use_llm, max_concepts, config,
+    return content_key(["concept-v3", max_concepts, config,
                         [(c.video_id, c.start, c.end, c.text) for c in chunks]])
 
 
 async def extract_concepts(
     segments: Sequence,
     total_duration: float = 0.0,
-    max_concepts_per_chunk: int = 5,
     top_k: int = 25,
-    use_llm: bool = True,
-    per_chunk_timeout: float = 45.0,
-    total_timeout: float = 300.0,
     embedder=None,
 ) -> List[Concept]:
     """
@@ -840,21 +696,14 @@ async def extract_concepts(
     Args:
         segments:  SemanticSegment list (or timestamped dicts)
         total_duration: source video length in seconds, used for spread scoring
-        use_llm:   set False to force the TF-IDF path (fast, deterministic)
-        per_chunk_timeout: wall clock for one Ollama call
-        total_timeout: wall clock for the whole LLM stage; on expiry whatever
-                       finished is kept and the rest is abandoned
     """
     chunks = await asyncio.to_thread(build_chunks, segments)
     if not chunks:
         return []
 
     from .cache_identity import model_identity
-    from ..core.config import get_settings
-    key = _cache_key(chunks, use_llm, top_k, model=model_identity(embedder),
-                     total_duration=total_duration, max_per_chunk=max_concepts_per_chunk,
-                     per_chunk_timeout=per_chunk_timeout, total_timeout=total_timeout,
-                     llm_model=get_settings().OLLAMA_MODEL if use_llm else None,
+    key = _cache_key(chunks, top_k, model=model_identity(embedder),
+                     total_duration=total_duration,
                      merge_threshold=CONCEPT_MERGE_THRESHOLD,
                      merge_quantile=CONCEPT_MERGE_QUANTILE,
                      source_segments=[(s.video_id, s.start_time, s.end_time, s.text)
@@ -864,63 +713,11 @@ async def extract_concepts(
         import copy
         return copy.deepcopy(_CACHE[key])
 
-    raw: List[Concept] = []
-
-    if use_llm:
-        ollama = None
-        try:
-            from .ollama_service import get_ollama_service
-            candidate = get_ollama_service()
-            if candidate.is_available():
-                ollama = candidate
-            else:
-                print("[Concepts] Ollama unavailable — falling back to TF-IDF concepts")
-        except Exception as exc:
-            print(f"[Concepts] Ollama service error ({exc}) — falling back to TF-IDF concepts")
-
-        if ollama is not None:
-            llm_chunks = _sample_chunks_evenly(chunks, MAX_LLM_CHUNKS)
-            if len(llm_chunks) < len(chunks):
-                print(f"[Concepts] {len(chunks)} chunks -> sampling {len(llm_chunks)} "
-                      f"evenly across the timeline (LLM call cap)")
-
-            semaphore = asyncio.Semaphore(LLM_CONCURRENCY)
-
-            async def _guarded(chunk):
-                async with semaphore:
-                    return await _extract_from_chunk(
-                        ollama, chunk, max_concepts_per_chunk, per_chunk_timeout
-                    )
-
-            tasks = [asyncio.ensure_future(_guarded(ch)) for ch in llm_chunks]
-
-            # asyncio.wait, not wait_for(gather(...)): on a total-timeout the
-            # latter raises and every finished chunk's work is thrown away with
-            # it. Here the completed set is kept and only the stragglers are
-            # cancelled, so a slow daemon costs coverage, not everything.
-            done, pending = await asyncio.wait(tasks, timeout=total_timeout)
-            if pending:
-                print(f"[Concepts] LLM stage hit {total_timeout}s with {len(pending)} "
-                      f"chunk(s) outstanding — keeping the {len(done)} that finished")
-                for task in pending:
-                    task.cancel()
-
-            for task in done:
-                try:
-                    res = task.result()
-                except Exception:
-                    continue
-                if isinstance(res, list):
-                    raw.extend(res)
-
-            print(f"[Concepts] LLM produced {len(raw)} raw concepts from {len(llm_chunks)} chunks")
-
-    def _reduce(raw: List[Concept], total_duration: float):
-        if not raw:
-            raw = extract_concepts_tfidf(chunks, max_concepts=top_k * 2, source_texts=[
-                s.text if hasattr(s, "text") else str(s.get("text", "")) for s in segments
-            ])
-            print(f"[Concepts] TF-IDF produced {len(raw)} raw concepts")
+    def _reduce(total_duration: float):
+        raw = extract_concepts_tfidf(chunks, max_concepts=top_k * 2, source_texts=[
+            s.text if hasattr(s, "text") else str(s.get("text", "")) for s in segments
+        ])
+        print(f"[Concepts] TF-IDF produced {len(raw)} raw concepts")
         if not raw:
             return raw, [], []
         if total_duration <= 0:
@@ -931,7 +728,7 @@ async def extract_concepts(
     # CPU-bound (TF-IDF, embedding merge, ranking). Run inline it held the event
     # loop for ~4 s per job, so every other user's request stalled; measured with
     # asyncio debug under a 10-user load test.
-    raw, merged, ranked = await asyncio.to_thread(_reduce, raw, total_duration)
+    raw, merged, ranked = await asyncio.to_thread(_reduce, total_duration)
     if not raw:
         return []
 

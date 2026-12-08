@@ -57,7 +57,7 @@ def main():
         
         # Now use the original extract_concepts (with LLM=False) so it mimics evaluate.py exactly
         print("Extracting concepts...", flush=True)
-        cps = asyncio.run(extract_concepts(segs, total_duration=total, top_k=S.CONCEPT_TOP_K, use_llm=False))
+        cps = asyncio.run(extract_concepts(segs, total_duration=total, top_k=S.CONCEPT_TOP_K))
         print("Concepts extracted!", flush=True)
         
         pool = sum(s.duration for s in segs)

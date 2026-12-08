@@ -13,7 +13,6 @@ from backend.services.concept_extractor import (
     extract_concepts_tfidf,
     merge_concepts,
     rank_concepts,
-    _sample_chunks_evenly,
 )
 from backend.services.semantic_segmenter import SemanticSegment
 
@@ -64,18 +63,6 @@ class TestChunking:
     def test_empty(self):
         assert build_chunks([]) == []
         assert build_chunks(None) == []
-
-    def test_sampling_spans_the_whole_timeline_not_just_the_start(self):
-        chunks = [Chunk(f"c{i}", i * 100.0, (i + 1) * 100.0, i) for i in range(40)]
-        sampled = _sample_chunks_evenly(chunks, 10)
-        assert len(sampled) <= 10
-        assert sampled[0].index == 0
-        # Truncating to the first N would reintroduce the beginning bias.
-        assert sampled[-1].index >= 35
-
-    def test_sampling_is_a_noop_below_the_cap(self):
-        chunks = [Chunk(f"c{i}", i * 100.0, (i + 1) * 100.0, i) for i in range(5)]
-        assert _sample_chunks_evenly(chunks, 10) == chunks
 
 
 class TestTfidfFallback:
@@ -206,181 +193,28 @@ class TestExtractConcepts:
                 "evaluation precision recall metrics "
             ) * 8
         )
-        concepts = asyncio.run(extract_concepts(segments, total_duration=800.0, use_llm=False, embedder=embedder))
+        concepts = asyncio.run(extract_concepts(segments, total_duration=800.0, embedder=embedder))
         assert concepts
         assert all(c.source == "tfidf" for c in concepts)
         assert all(hasattr(c, "timestamps") for c in concepts)
 
     def test_output_is_json_serialisable(self, embedder):
         segments = make_segments(10)
-        concepts = asyncio.run(extract_concepts(segments, total_duration=400.0, use_llm=False, embedder=embedder))
+        concepts = asyncio.run(extract_concepts(segments, total_duration=400.0, embedder=embedder))
         import json
         json.dumps([c.to_dict() for c in concepts])
 
     def test_results_are_cached(self, embedder):
         segments = make_segments(10)
-        first = asyncio.run(extract_concepts(segments, total_duration=400.0, use_llm=False, embedder=embedder))
+        first = asyncio.run(extract_concepts(segments, total_duration=400.0, embedder=embedder))
         calls = embedder.calls
-        second = asyncio.run(extract_concepts(segments, total_duration=400.0, use_llm=False, embedder=embedder))
+        second = asyncio.run(extract_concepts(segments, total_duration=400.0, embedder=embedder))
         assert embedder.calls == calls, "identical input must not be recomputed"
         assert [c.to_dict() for c in first] == [c.to_dict() for c in second]
         assert first is not second, "job mutations must not leak into cached concepts"
 
     def test_empty_input_returns_empty(self):
-        assert asyncio.run(extract_concepts([], use_llm=False)) == []
-
-    def test_falls_back_when_ollama_is_unavailable(self, monkeypatch, embedder):
-        class DeadOllama:
-            def is_available(self):
-                return False
-
-        monkeypatch.setattr(
-            "backend.services.ollama_service.get_ollama_service", lambda: DeadOllama()
-        )
-        segments = make_segments(15, text_fn=lambda i: f"topic{i // 5} content words here " * 10)
-        concepts = asyncio.run(extract_concepts(segments, total_duration=600.0, use_llm=True, embedder=embedder))
-        assert concepts, "must fall back to TF-IDF rather than returning nothing"
-        assert all(c.source == "tfidf" for c in concepts)
-
-    def test_llm_path_with_a_stubbed_daemon(self, monkeypatch, embedder):
-        class StubOllama:
-            def is_available(self):
-                return True
-
-            def _generate(self, prompt, expect_json=False, **kwargs):
-                return '{"concepts": [{"concept": "Overfitting", "importance": 0.9, ' \
-                       '"reason": "core idea", "evidence": "the model memorises"}]}'
-
-            def _parse_json(self, text):
-                import json
-                return json.loads(text)
-
-        monkeypatch.setattr(
-            "backend.services.ollama_service.get_ollama_service", lambda: StubOllama()
-        )
-        segments = make_segments(15)
-        concepts = asyncio.run(extract_concepts(segments, total_duration=600.0, use_llm=True, embedder=embedder))
-        assert concepts
-        assert concepts[0].name == "Overfitting"
-        assert concepts[0].source == "llm"
-        assert concepts[0].evidence
-
-    def test_malformed_llm_output_falls_back_rather_than_crashing(self, monkeypatch, embedder):
-        class JunkOllama:
-            def is_available(self):
-                return True
-
-            def _generate(self, prompt, expect_json=False, **kwargs):
-                return "I'm sorry, I cannot do that."
-
-            def _parse_json(self, text):
-                return None
-
-        monkeypatch.setattr(
-            "backend.services.ollama_service.get_ollama_service", lambda: JunkOllama()
-        )
-        segments = make_segments(15, text_fn=lambda i: f"topic{i // 5} distinctive content here " * 10)
-        concepts = asyncio.run(extract_concepts(segments, total_duration=600.0, use_llm=True, embedder=embedder))
-        assert all(c.source == "tfidf" for c in concepts)
-
-
-class TestLLMResilience:
-    """
-    Regression tests for two failures found while running the real pipeline
-    against a live Ollama daemon.
-    """
-
-    def test_a_total_timeout_keeps_the_chunks_that_finished(self, monkeypatch, embedder):
-        """
-        The first version wrapped gather() in wait_for() and set results = []
-        on timeout, throwing away every completed chunk along with the slow one.
-        """
-        import backend.services.concept_extractor as ce
-
-        calls = {"n": 0}
-
-        class SlowTailOllama:
-            def is_available(self):
-                return True
-
-            def _generate(self, prompt, expect_json=False, **kwargs):
-                calls["n"] += 1
-                if calls["n"] > 2:
-                    import time
-                    time.sleep(30)          # never finishes within the deadline
-                return ('{"concepts": [{"concept": "Concept%d", "importance": 0.8, '
-                        '"reason": "r", "evidence": "e"}]}' % calls["n"])
-
-            def _parse_json(self, text):
-                import json
-                try:
-                    return json.loads(text)
-                except Exception:
-                    return None
-
-        monkeypatch.setattr(
-            "backend.services.ollama_service.get_ollama_service", lambda: SlowTailOllama()
-        )
-        monkeypatch.setattr(ce, "CHUNK_WORDS", 60)
-        monkeypatch.setattr(ce, "MAX_LLM_CHUNKS", 6)
-
-        segments = make_segments(30, text_fn=lambda i: f"chunk {i} " + "filler word " * 12)
-        concepts = asyncio.run(extract_concepts(
-            segments, total_duration=1200.0, use_llm=True,
-            per_chunk_timeout=20.0, total_timeout=2.0, embedder=embedder,
-        ))
-
-        assert concepts, "completed chunks were discarded along with the slow ones"
-        assert all(c.source == "llm" for c in concepts), (
-            "fell back to TF-IDF despite having usable LLM results"
-        )
-
-    def test_requests_are_not_all_fired_at_once(self, monkeypatch, embedder):
-        """
-        Ollama serialises generation. Launching every chunk simultaneously puts
-        most of them in a queue where they burn their per-chunk timeout waiting
-        instead of generating, so all of them "time out" against a healthy
-        daemon. Concurrency must be bounded.
-        """
-        import threading
-        import backend.services.concept_extractor as ce
-
-        state = {"live": 0, "peak": 0}
-        lock = threading.Lock()
-
-        class CountingOllama:
-            def is_available(self):
-                return True
-
-            def _generate(self, prompt, expect_json=False, **kwargs):
-                import time
-                with lock:
-                    state["live"] += 1
-                    state["peak"] = max(state["peak"], state["live"])
-                time.sleep(0.05)
-                with lock:
-                    state["live"] -= 1
-                return '{"concepts": [{"concept": "X", "importance": 0.5, "reason": "", "evidence": ""}]}'
-
-            def _parse_json(self, text):
-                import json
-                return json.loads(text)
-
-        monkeypatch.setattr(
-            "backend.services.ollama_service.get_ollama_service", lambda: CountingOllama()
-        )
-        monkeypatch.setattr(ce, "CHUNK_WORDS", 60)
-
-        segments = make_segments(40, text_fn=lambda i: f"chunk {i} " + "filler word " * 12)
-        asyncio.run(extract_concepts(
-            segments, total_duration=1600.0, use_llm=True,
-            per_chunk_timeout=10.0, total_timeout=60.0, embedder=embedder,
-        ))
-
-        assert state["peak"] <= ce.LLM_CONCURRENCY, (
-            f"{state['peak']} concurrent Ollama calls, limit is {ce.LLM_CONCURRENCY}"
-        )
-        assert state["peak"] > 0, "the LLM path never ran"
+        assert asyncio.run(extract_concepts([])) == []
 
 
 class TestLocalisedScoring:

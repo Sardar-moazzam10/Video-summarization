@@ -217,9 +217,6 @@ async def run_one_job(target_minutes: int) -> Dict[str, Any]:
         sem_segs,
         total_duration    = total_source_s,
         top_k             = settings.CONCEPT_TOP_K,
-        use_llm           = settings.ENABLE_CONCEPT_LLM,
-        per_chunk_timeout = settings.CONCEPT_CHUNK_TIMEOUT_SECONDS,
-        total_timeout     = settings.CONCEPT_TOTAL_TIMEOUT_SECONDS,
     )
     audit["timings"]["concept_extraction"] = round(now_f() - t0, 2)
     top5 = [(getattr(c, "name", "?"), round(getattr(c, "importance", 0), 3)) for c in concepts[:5]]

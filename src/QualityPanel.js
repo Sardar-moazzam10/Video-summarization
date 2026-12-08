@@ -11,9 +11,7 @@ import { extractErrorMessage, userSafe } from './utils/apiError.js';
  *   Video score (Check B): do the generated highlight clips represent the
  *       summary?  (clip transcripts vs summary) — expected to be high.
  *
- * Standard scores (keyword + semantic similarity) load automatically.
- * An optional detailed-analysis action can replace the standard scores with
- * richer findings when that capability is enabled.
+ * The scores (keyword + semantic similarity) load automatically.
  */
 
 function scoreColor(score) {
@@ -51,34 +49,18 @@ function ScoreDial({ label, sublabel, score }) {
   );
 }
 
-function DetailList({ title, items }) {
-  const texts = (items || []).map((it) => (typeof it === 'string' ? it : it?.text)).filter(Boolean);
-  if (texts.length === 0) return null;
-  return (
-    <div style={{ marginTop: 10 }}>
-      <span style={panelStyles.detailTitle}>{title}</span>
-      <ul style={panelStyles.detailUl}>
-        {texts.slice(0, 5).map((text, i) => (
-          <li key={i} style={panelStyles.detailLi}>{text}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
   const [data, setData] = useState(null);
   // Lets a parent (the result page's "at a glance" card) reuse these scores without refetching.
   const onDataRef = useRef(onData);
   onDataRef.current = onData;
   const [loading, setLoading] = useState(true);
-  const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchScores = useCallback(async (withDetailedAnalysis) => {
-    const url = `${API_BASE_URL}/api/v1/merge/${mergeId}/evaluate?llm=${withDetailedAnalysis ? 'true' : 'false'}`;
+  const fetchScores = useCallback(async () => {
+    const url = `${API_BASE_URL}/api/v1/merge/${mergeId}/evaluate`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), withDetailedAnalysis ? 195000 : 100000);
+    const timeout = setTimeout(() => controller.abort(), 100000);
     try {
       const res = await authenticatedFetch(url, { signal: controller.signal });
       if (!res.ok) {
@@ -100,7 +82,7 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    fetchScores(false)
+    fetchScores()
       .then((d) => { if (alive) { setData(d); setError(''); onDataRef.current?.(d); } })
       .catch((e) => { if (alive) setError(userSafe(e.message, "Couldn't check the quality of this summary. Please try again later.")); })
       .finally(() => { if (alive) setLoading(false); });
@@ -111,7 +93,7 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
   useEffect(() => {
     if (data?.evaluation_state === 'running') {
       const timer = setTimeout(() => {
-        fetchScores(false)
+        fetchScores()
           .then((d) => {
             if (d) {
               setData(d);
@@ -126,21 +108,6 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
   // Depends on `data` itself: while the state stays "running" each poll still yields a new
   // object, which re-arms the timer. Depending on the state string polled only once.
   }, [data, fetchScores]);
-
-  // Optional detailed scores on button click
-  const runDetailed = async () => {
-    setAnalyzing(true);
-    setError('');
-    try {
-      const d = await fetchScores(true);
-      setData(d);
-      onDataRef.current?.(d);
-    } catch (e) {
-      setError(userSafe(e.message, "Couldn't check the quality of this summary. Please try again later."));
-    } finally {
-      setAnalyzing(false);
-    }
-  };
 
   if (loading || data?.evaluation_state === 'running') {
     return (
@@ -188,8 +155,6 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
   // (or the evaluator's reason) would only add noise next to the
   // "Generate Video Highlights" button.
   const videoChecked = data.video_score !== null && data.video_score !== undefined;
-  const aLlm = a.llm_judge || {};
-  const bLlm = b.llm_judge || {};
 
   return (
     <motion.div style={panelStyles.card} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }}>
@@ -198,7 +163,6 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
         </svg>
         <span style={panelStyles.title}>Quality Check</span>
-        {data.llm_used && <span style={panelStyles.badgeMode}>Detailed check</span>}
       </div>
 
       <p style={panelStyles.intro}>
@@ -230,25 +194,6 @@ export default function QualityPanel({ mergeId, delay = 0.18, onData }) {
       </div>
       </div>
 
-      {/* Detailed findings only appear when detailed analysis is available */}
-      {data.llm_used && (
-        <div style={panelStyles.details}>
-          <DetailList title="Possibly guessed / unsupported in summary" items={aLlm.hallucinations} />
-          <DetailList title="Important points the summary missed" items={aLlm.missing_key_points} />
-          <DetailList title="Summary points missing from the video" items={bLlm.summary_points_missing_from_clips} />
-        </div>
-      )}
-
-      {/* Temporarily disabled detailed-analysis action */}
-      {false && !data.llm_used && (
-        <button
-          style={{ ...panelStyles.button, opacity: analyzing ? 0.6 : 1, cursor: analyzing ? 'wait' : 'pointer' }}
-          onClick={runDetailed}
-          disabled={analyzing}
-        >
-          {analyzing ? 'Analyzing…' : 'Run detailed analysis'}
-        </button>
-      )}
       {error && data && <p style={{ ...panelStyles.muted, color: '#f59e0b', marginTop: 8 }}>{error}</p>}
     </motion.div>
   );
@@ -269,23 +214,10 @@ const panelStyles = {
   },
   header: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 },
   title: { fontSize: 16, fontWeight: 700, color: '#fff' },
-  badgeMode: {
-    marginLeft: 'auto', fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.6)',
-    background: 'rgba(255,255,255,0.06)', padding: '3px 8px', borderRadius: 20,
-  },
   intro: { fontSize: 12.5, color: 'rgba(255,255,255,0.6)', margin: '0 0 16px', lineHeight: 1.5 },
   body: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 28px' },
   dials: { display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap', flex: '0 1 auto' },
   verdicts: { flex: '1 1 280px', minWidth: 0 },
   verdict: { fontSize: 12.5, color: 'rgba(255,255,255,0.7)', margin: '4px 0', lineHeight: 1.45 },
-  details: { marginTop: 8, borderTop: '1px solid rgba(255,255,255,0.07)', paddingTop: 8 },
-  detailTitle: { fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.75)' },
-  detailUl: { margin: '4px 0 0', paddingLeft: 18 },
-  detailLi: { fontSize: 12, color: 'rgba(255,255,255,0.6)', margin: '2px 0', lineHeight: 1.4 },
-  button: {
-    marginTop: 18, width: '100%', padding: '11px 16px', borderRadius: 10, border: 'none',
-    background: 'linear-gradient(135deg, #478BE0, #a855f7)', color: '#fff',
-    fontSize: 13.5, fontWeight: 600,
-  },
   muted: { fontSize: 13, color: 'rgba(255,255,255,0.6)', margin: 0 },
 };

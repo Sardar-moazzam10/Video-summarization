@@ -160,7 +160,7 @@ async def test_a_failed_or_lost_pick_ends_with_a_plain_reason(db, monkeypatch):
     started = await reel_api.start_shorts(reel_api.ShortsRequest(video_id=VIDEO), current_user=OWNER)
     await _settle()
     failed = await reel_api.get_shorts(started["set_id"], current_user=OWNER)
-    assert failed["status"] == "failed" and "captions" in failed["message"]
+    assert failed["status"] == "failed" and "read or hear" in failed["message"]
     assert (await reel_api.get_candidates(started["set_id"], current_user=OWNER)).candidates == []
 
     monkeypatch.setattr(reel_api, "_find_moments", AsyncMock(side_effect=RuntimeError("boom")))
@@ -363,3 +363,124 @@ def test_status_checks_do_not_use_up_the_request_limit_but_starting_work_does(me
     from backend.main import request_counts_toward_rate_limit
 
     assert request_counts_toward_rate_limit(path, method) is counted
+
+
+# --- sentences cut mid-line, and videos without captions ---------------------------
+
+def _wrapped_captions():
+    """Auto-captions as YouTube writes them now: punctuated, but each line breaks mid-sentence."""
+    talk = []
+    for k in range(40):
+        talk.append(f"Idea number {k} is that a deployed engineer works directly with the customer every single day.")
+        talk.append("That matters because the hard part is never the model, it is the messy systems around it.")
+    words = " ".join(talk).split()
+    lines, t = [], 0.0
+    for i in range(0, len(words), 7):                       # 7 words a line, so lines rarely end a sentence
+        lines.append({"text": " ".join(words[i:i + 7]), "start": t, "duration": 2.8})
+        t += 2.8
+    return lines, talk
+
+
+def test_a_moment_starts_and_ends_on_a_sentence_even_when_caption_lines_do_not():
+    from backend.services.shorts_picker import spoken_sentences
+
+    lines, talk = _wrapped_captions()
+    assert sum(1 for line in lines if line["text"].endswith(".")) < len(lines) / 4
+    sentences = spoken_sentences(lines)
+    assert [s.text for s in sentences[:2]] == talk[:2]
+    assert all(a.end <= b.start + 1e-6 for a, b in zip(sentences, sentences[1:]))
+
+    moments = pick_moments(lines, video_id=VIDEO, embedder=_Embedder())
+    assert moments
+    for moment in moments:
+        assert moment["text"].startswith(("Idea number", "That matters"))      # never the middle of a sentence
+        assert moment["text"].endswith(".")
+        assert MIN_SECONDS <= moment["duration_seconds"] <= MAX_SECONDS
+
+
+def test_a_moment_does_not_end_by_announcing_the_next_part():
+    lines, _ = _wrapped_captions()
+    end = lines[-1]["start"] + 2.8
+    setup = ("That is why this role exists today. So now let's dive into the three buckets of skills. "
+             "First is real software engineering.").split()
+    for i in range(0, len(setup), 7):
+        lines.append({"text": " ".join(setup[i:i + 7]), "start": end, "duration": 2.8})
+        end += 2.8
+    for moment in pick_moments(lines, video_id=VIDEO, embedder=_Embedder()):
+        assert "let's dive into" not in moment["text"]
+
+
+class _Transcripts:
+    def __init__(self, transcript, parts=0):
+        self.transcript, self.parts, self.asked = transcript, parts, None
+
+    async def get_transcript(self, video_id, progress_cb=None, allow_whisper=True, fast_search=False):
+        self.asked = allow_whisper
+        for part in range(1, self.parts + 1):
+            await progress_cb(f"{video_id}: Whisper chunk {part}/{self.parts} (0.0s..60.0s)")
+        return {"transcript": self.transcript, "source": "whisper"} if self.transcript else None
+
+
+@pytest.mark.asyncio
+async def test_a_video_without_captions_is_listened_to_and_says_how_far_it_is(db, monkeypatch):
+    from backend.services import media_probe, transcript_service
+
+    lines, _ = _wrapped_captions()
+    service = _Transcripts(lines, parts=3)
+    monkeypatch.setattr(transcript_service, "get_transcript_service", AsyncMock(return_value=service))
+    monkeypatch.setattr(reel_api, "_video_rights", AsyncMock(return_value={"title": "A talk", "is_cc": False}))
+    monkeypatch.setattr(reel_api, "pick_moments", lambda *a, **k: pick_moments(*a, embedder=_Embedder(), **k))
+    seen = []
+    real_view = reel_api._set_view
+    sets = await reel_api._short_sets()
+    original = sets.update_one
+
+    async def spy(query, update, *args, **kwargs):
+        result = await original(query, update, *args, **kwargs)
+        doc = await sets.find_one({"set_id": query["set_id"]}, {"_id": 0})
+        if doc:
+            seen.append((real_view(doc)["stage"], (real_view(doc)["listened"] or {}).get("done")))
+        return result
+
+    monkeypatch.setattr(type(sets), "update_one", lambda self, *a, **k: spy(*a, **k))
+    started = await reel_api.start_shorts(reel_api.ShortsRequest(video_id=VIDEO), current_user=OWNER)
+    await _settle()
+    monkeypatch.undo()
+
+    assert service.asked is True                                   # listening is allowed
+    assert [s for s in seen if s[0] == "listening"] == [("listening", 0), ("listening", 1), ("listening", 2)]
+    assert seen[-1][0] == "moments"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transcript,length,reason", [
+    (None, 4000.0, "too long"),                                    # no captions and over the listening limit
+    (None, 300.0, "couldn't read or hear"),                        # listening found nothing usable
+    ([{"text": "la la", "start": 0.0, "duration": 90.0}], 300.0, "almost no speech"),
+])
+async def test_a_video_with_nothing_to_read_or_hear_fails_with_the_real_reason(db, monkeypatch, transcript, length, reason):
+    from backend.services import media_probe, transcript_service
+
+    monkeypatch.setattr(transcript_service, "get_transcript_service", AsyncMock(return_value=_Transcripts(transcript)))
+    monkeypatch.setattr(media_probe, "get_video_duration_seconds", lambda *_: length)
+    started = await reel_api.start_shorts(reel_api.ShortsRequest(video_id=VIDEO), current_user=OWNER)
+    await _settle()
+    failed = await reel_api.get_shorts(started["set_id"], current_user=OWNER)
+    assert failed["status"] == "failed" and reason in failed["message"] and "{" not in failed["message"]
+
+
+@pytest.mark.asyncio
+async def test_moments_picked_by_an_older_picker_are_picked_again_when_the_set_is_opened(db, monkeypatch):
+    finder = AsyncMock(return_value=_found())
+    monkeypatch.setattr(reel_api, "_find_moments", finder)
+    started = await reel_api.start_shorts(reel_api.ShortsRequest(video_id=VIDEO, query="ci cd"), current_user=OWNER)
+    await _settle()
+    set_id = started["set_id"]
+    await db.short_sets.update_one({"set_id": set_id}, {"$set": {"picker_version": "moments-v1"}})
+
+    opened = await reel_api.get_shorts(set_id, current_user=OWNER)
+    assert opened["status"] == "picking" and opened["query"] == "ci cd"
+    await _settle()
+    assert finder.await_count == 2
+    assert (await reel_api.get_shorts(set_id, current_user=OWNER))["status"] == "ready"
+    assert finder.await_count == 2                                  # current picker: opened without picking again

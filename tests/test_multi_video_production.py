@@ -941,12 +941,12 @@ async def test_renderer_refuses_partial_manifest(monkeypatch):
 
 def test_concept_cache_full_content_exact_intervals_and_settings():
     a = Chunk("x" * 401 + "alpha", 1.001, 30, 0, video_id="A")
-    key = _cache_key([a], False, 25, model="base")
+    key = _cache_key([a], 25, model="base")
     for attr, value in [("text", "x" * 401 + "beta"), ("start", 1.002), ("end", 31), ("video_id", "B")]:
         b = copy.copy(a)
         setattr(b, attr, value)
-        assert key != _cache_key([b], False, 25, model="base")
-    assert key != _cache_key([a], False, 25, model="other")
+        assert key != _cache_key([b], 25, model="base")
+    assert key != _cache_key([a], 25, model="other")
 
 
 def test_segment_cache_hashes_unsampled_entries_and_end():

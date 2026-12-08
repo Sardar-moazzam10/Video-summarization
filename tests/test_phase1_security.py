@@ -175,6 +175,9 @@ PUBLIC_ROUTES = {
     ("HEAD", "/health"),
     ("GET", "/api/v1/transcript/health"),
     ("GET", "/api/v1/merge/limits"),
+    # A public YouTube thumbnail from disk, or a redirect to YouTube; an <img> cannot
+    # send a token. It never downloads anything (that is POST /youtube/thumbs/warm).
+    ("GET", "/api/v1/youtube/thumb/{video_id}"),
 }
 # API name and version. With a frontend build "/" serves the site instead, and
 # that route is not in the API schema.

@@ -205,40 +205,6 @@ class Settings(BaseSettings):
     # use the average meaning of the video's own segments, already computed.
     KEYWORD_TRANSCRIPT_FUSION: bool = False
 
-    # Use Ollama for concept extraction.
-    #
-    # Off by default for the same measured performance reason:
-    # llama3.2:3b on CPU cannot finish this stage in a usable time.
-    #
-    # Benchmarked here, one chunk per row:
-    #     450 words,  799 prompt tokens,  99 generated  -> 179.7 s
-    #     700 words, 1107 prompt tokens, 175 generated  -> 183.9 s
-    # Roughly 180 s per chunk, and the split shows why: the time is prompt
-    # evaluation, not generation, so capping num_predict does not help. A repeat
-    # of the first row came back in 66.8 s, but only because an identical prefix
-    # was still in Ollama's KV cache — in a real run every chunk is different
-    # text, so that number does not apply.
-    #
-    # A 25-minute video is 14 sampled chunks; at two in flight that is roughly
-    # 21 minutes of concept extraction before the stage times out and falls back
-    # anyway.
-    #
-    # The fallback is not a stub. TF-IDF keyphrases with a spoken-filler stop
-    # list pull real domain vocabulary out of a real podcast — on an 82-minute
-    # sleep episode: light, sleep, melatonin, sunlight, cortisol, adenosine,
-    # caffeine. Weaker than the LLM's named-and-explained concepts, but honest,
-    # instant and deterministic.
-    #
-    # Set ENABLE_CONCEPT_LLM=true on a GPU machine, or with a smaller/faster
-    # model, to get the better concepts. The code path is complete and tested;
-    # only the default reflects this hardware.
-    ENABLE_CONCEPT_LLM: bool = False
-
-    # Wall-clock caps for the concept stage. Per-chunk keeps one slow generation
-    # from stalling the batch; total bounds the whole stage so a long podcast
-    # cannot push the job past a usable runtime.
-    CONCEPT_CHUNK_TIMEOUT_SECONDS: float = 45.0
-    CONCEPT_TOTAL_TIMEOUT_SECONDS: float = 300.0
     CONCEPT_TOP_K: int = 25
 
     # Semantic segment bounds, in seconds. A segment is the unit the optimizer

@@ -917,11 +917,7 @@ def select_segments(
             f"mean_locality={mean_locality:.2f}, mean_affinity={mean_affinity:.2f} "
             f"→ effective_concept_weight={eff_weight:.3f} "
             f"(nominal {weights.concept:.2f}"
-            + (
-                " — TF-IDF concepts are broad; enable ENABLE_CONCEPT_LLM for stronger signal"
-                if concept_source == "tfidf" and mean_locality < 0.40
-                else ""
-            )
+            + (" — TF-IDF concepts are broad" if concept_source == "tfidf" and mean_locality < 0.40 else "")
             + ")"
         )
 

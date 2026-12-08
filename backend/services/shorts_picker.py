@@ -264,6 +264,9 @@ def _score(sentences, i, j, start, end, topic_starts, query_keys, central, video
         closing -= 0.4
     if _SETS_UP_NEXT.search(span[-1].text.lower()):
         closing -= 0.45
+    # Ending on a question hands the answer to a part of the video the short does not have.
+    if span[-1].text.strip().endswith("?"):
+        closing -= 0.3
 
     crossed = sum(1 for k in range(i + 1, j + 1) if k in topic_starts)
     one_thought = (1.0, 0.55, 0.2)[min(crossed, 2)]

@@ -74,7 +74,7 @@ class TestBuildQualityReportNullSafety:
     async def test_none_summary_returns_unavailable_dict(self):
         from backend.api.merge import _build_quality_report
         job_data = {"job_id": "test-none", "video_ids": ["vid1"], "summary_text": None, "highlight_segments": []}
-        result = await _build_quality_report(job_data, use_llm=False)
+        result = await _build_quality_report(job_data)
         assert result.get("unavailable") is True, f"Expected unavailable=True for None summary, got: {result}"
         assert "reason" in result
         assert result.get("summary_score") is None
@@ -84,14 +84,14 @@ class TestBuildQualityReportNullSafety:
     async def test_empty_string_summary_returns_unavailable_dict(self):
         from backend.api.merge import _build_quality_report
         job_data = {"job_id": "test-empty", "video_ids": ["vid1"], "summary_text": "", "highlight_segments": []}
-        result = await _build_quality_report(job_data, use_llm=False)
+        result = await _build_quality_report(job_data)
         assert result.get("unavailable") is True, f"Expected unavailable=True for empty summary, got: {result}"
 
     @pytest.mark.asyncio
     async def test_whitespace_only_summary_returns_unavailable_dict(self):
         from backend.api.merge import _build_quality_report
         job_data = {"job_id": "test-ws", "video_ids": ["vid1"], "summary_text": "   ", "highlight_segments": []}
-        result = await _build_quality_report(job_data, use_llm=False)
+        result = await _build_quality_report(job_data)
         assert result.get("unavailable") is True
 
 
@@ -258,7 +258,6 @@ class TestEvaluateJobQualitySummaryUnavailable:
         with patch("backend.api.merge.get_jobs_collection", side_effect=fake_get_coll):
             result = await evaluate_job_quality(
                 "test-eval-hindi",
-                llm=False,
                 current_user={"sub": "test-admin", "role": "admin"},
             )
 
@@ -291,7 +290,6 @@ class TestEvaluateJobQualitySummaryUnavailable:
         ):
             await evaluate_job_quality(
                 "test-eval-hindi-2",
-                llm=False,
                 current_user={"sub": "test-admin", "role": "admin"},
             )
 

@@ -1560,7 +1560,6 @@ async def get_job_result(
 @router.get("/{job_id}/evaluate")
 async def evaluate_job_quality(
     job_id: str,
-    llm: bool = False,
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -1571,17 +1570,9 @@ async def evaluate_job_quality(
       check_b (video side): do the generated highlight clips represent the
           summary?  (clip transcripts vs summary) — expected to be high.
 
-    The result is cached on the job document, and the pipeline precomputes the
-    llm=false scorecard as soon as a job completes, so this is normally a read.
-
-    Query params:
-        llm=false (default): keyword + SBERT coverage. Roughly 100s to compute
-                             for a 25-minute video — the earlier "<1s" here was
-                             wrong by two orders of magnitude, which is how the
-                             event-loop stall it caused went unnoticed. Cached
-                             after the first run.
-        llm=true           : also runs the Ollama judge (30-90s on top).
-                             Use for the on-demand "detailed analysis" button.
+    The result is cached on the job document, and the pipeline precomputes it
+    as soon as a job completes, so this is normally a read. Computing it
+    (keyword + SBERT coverage) takes roughly 100s for a 25-minute video.
     """
     jobs_collection = await get_jobs_collection()
     job_data = await _get_owned_job(job_id, current_user)
@@ -1602,13 +1593,13 @@ async def evaluate_job_quality(
             "check_b": {},
         }
 
-    cache_field = _QUALITY_CACHE_FIELD_LLM if llm else _QUALITY_CACHE_FIELD
+    cache_field = _QUALITY_CACHE_FIELD
     cached = job_data.get(cache_field)
     if cached:
         return cached
 
     # If already running asynchronously in background, return non-blocking running status
-    if not llm and _scorecard_is_running(job_data):
+    if _scorecard_is_running(job_data):
         return {
             "job_id": job_id,
             "evaluation_state": "running",
@@ -1626,10 +1617,10 @@ async def evaluate_job_quality(
         "evaluation_error": None,
         "evaluation_updated_at": now,
     }})
-    timeout_seconds = 240.0 if llm else 120.0
+    timeout_seconds = 120.0
     try:
         report = await asyncio.wait_for(
-            _build_quality_report(job_data, use_llm=bool(llm)),
+            _build_quality_report(job_data),
             timeout=timeout_seconds,
         )
         report["evaluation_state"] = "completed"
@@ -1666,7 +1657,6 @@ async def evaluate_job_quality(
 # Where a computed scorecard is parked on the job document. A completed job is
 # immutable, so its scores are too — recomputing them per page view is pure cost.
 _QUALITY_CACHE_FIELD = "quality_report"
-_QUALITY_CACHE_FIELD_LLM = "quality_report_llm"
 
 
 def _run_coroutine_blocking(coro):
@@ -1674,7 +1664,7 @@ def _run_coroutine_blocking(coro):
     return asyncio.run(coro)
 
 
-async def _build_quality_report(job_data: dict, use_llm: bool) -> dict:
+async def _build_quality_report(job_data: dict) -> dict:
     """
     Score a completed job: summary-vs-transcript and clips-vs-summary.
 
@@ -1729,14 +1719,13 @@ async def _build_quality_report(job_data: dict, use_llm: bool) -> dict:
             transcript_segments=transcript_segments,
             summary_text=summary_text,
             clips=clips,
-            use_llm=use_llm,
+            use_llm=False,
         ),
     )
 
     # Frontend-friendly shape: two scores + the detail blocks
     return {
         "job_id": job_data.get("job_id"),
-        "llm_used": use_llm,
         "summary_score": report["check_a"]["score"],
         "video_score": report["check_b"]["score"],
         "check_a": report["check_a"],
@@ -1765,7 +1754,7 @@ def _scorecard_is_running(job_data: dict) -> bool:
 
 
 async def precompute_job_quality_scorecard(job_id: str, jobs_collection) -> None:
-    """Precompute the llm=false quality scorecard in the background upon job completion."""
+    """Precompute the quality scorecard in the background upon job completion."""
     try:
         job_data = await jobs_collection.find_one({"job_id": job_id})
         if not job_data:
@@ -1780,7 +1769,7 @@ async def precompute_job_quality_scorecard(job_id: str, jobs_collection) -> None
             "evaluation_state": "running",
             "evaluation_updated_at": now,
         }})
-        report = await _build_quality_report(job_data, use_llm=False)
+        report = await _build_quality_report(job_data)
         report["evaluation_state"] = "completed"
         await jobs_collection.update_one({"job_id": job_id}, {"$set": {
             _QUALITY_CACHE_FIELD: report,
@@ -2500,9 +2489,6 @@ async def run_semantic_selection(
             global_segments,
             total_duration=total_len,
             top_k=settings.CONCEPT_TOP_K,
-            use_llm=False,
-            per_chunk_timeout=settings.CONCEPT_CHUNK_TIMEOUT_SECONDS,
-            total_timeout=settings.CONCEPT_TOTAL_TIMEOUT_SECONDS,
             embedder=embedder,
         )
     except Exception as exc:

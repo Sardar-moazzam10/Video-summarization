@@ -310,7 +310,7 @@ async def rate_limit_middleware(request: Request, call_next):
 app.include_router(auth.router)
 app.include_router(transcript.router)
 app.include_router(merge.router)
-app.include_router(chat.router)  # Chat with video (FAISS + Ollama)
+app.include_router(chat.router)  # Chat with video
 app.include_router(youtube.router)  # Video-title/topic search (signed-in users)
 app.include_router(rights.router)  # Rights-aware provenance and gating
 app.include_router(reel.router)  # 9:16 Shorts & Reels Studio

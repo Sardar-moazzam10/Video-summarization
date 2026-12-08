@@ -111,7 +111,7 @@ def run_evaluation():
         budget_seconds = case['budget_seconds']
         
         t0 = time.time()
-        cps = asyncio.run(extract_concepts(all_segs, total_duration=total_aggregate, top_k=S.CONCEPT_TOP_K, use_llm=False))
+        cps = asyncio.run(extract_concepts(all_segs, total_duration=total_aggregate, top_k=S.CONCEPT_TOP_K))
         lat_concepts = time.time() - t0
 
         t0 = time.time()

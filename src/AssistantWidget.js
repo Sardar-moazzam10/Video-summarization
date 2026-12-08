@@ -130,7 +130,7 @@ export const KNOWLEDGE_BASE = {
 
   // ── REELS ─────────────────────────────────────────
   "How do I make a short?": {
-    answer: "Open **Shorts** in the sidebar. There are two ways:\n\n• **Search a topic** on that page, pick a video and click **Get shorts**. VidFusion finds its strongest moments.\n• **Pick a summary you already made** from \"Make a short from a summary\".\n\nThen choose a moment, watch it, and create a vertical short with the video's own sound. Finished shorts are saved under **My shorts**. The video needs captions and at least a minute of speech.",
+    answer: "Open **Shorts** in the sidebar. There are two ways:\n\n• **Search a topic** on that page, pick a video and click **Get shorts**. VidFusion finds its strongest moments.\n• **Pick a summary you already made** from \"Make a short from a summary\".\n\nThen choose a moment, watch it, and create a vertical short with the video's own sound. Finished shorts are saved under **My shorts**. The video needs at least a minute of speech. A video without captions is listened to instead, which takes a few minutes and works for videos up to 20 minutes long.",
     followUps: [
       "How do I find videos?",
       "What can I download?",

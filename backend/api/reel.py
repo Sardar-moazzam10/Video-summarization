@@ -42,11 +42,18 @@ MAX_LISTED_SETS = 8
 # files and gallery records sit beside those of summary jobs without clashing.
 SHORT_SET_ID = re.compile(r"^sv[0-9a-f]{30}$")
 PICK_TIMEOUT_SECONDS = 180.0
+# A video without captions is listened to (speech-to-text), which takes minutes, not seconds.
+# Measured on this machine: 25 s per video minute when idle, about 45 s when busy; the longest allowed video is 20 minutes.
+LISTEN_TIMEOUT_SECONDS = 1500.0
+MIN_SPOKEN_WORDS = 20
+_LISTEN_PART = re.compile(r"chunk (\d+)/(\d+)")
 MAX_PICKS_PER_USER = 2
 CC_LABEL = "⚖️ CC BY (Safe to Publish)"
 STANDARD_LABEL = "🔒 Standard License (Fair-Use Transformative)"
 PICK_FAILURES = {
-    "no_captions": "This video has no captions we can read, so we can't find its moments. Try another video.",
+    "no_captions": "We couldn't read or hear the words of this video, so we can't find its moments. Try another video.",
+    "no_speech": "There is almost no speech in this video, so there are no moments to cut. Try another video.",
+    "too_long": "This video has no captions and is too long for us to listen to. Try one under {minutes} minutes.",
     "too_short": "This video is under a minute, too short to cut shorts from.",
     "unavailable": "This video is private or unavailable.",
     "timeout": "Finding the moments took too long. Please try again.",
@@ -96,8 +103,10 @@ def _set_view(doc: dict) -> dict:
     status = doc.get("status")
     started = doc.get("started_at")
     # A pick that outlived its time limit was lost (for example to a restart).
-    if status == "picking" and started and (datetime.utcnow() - started).total_seconds() > PICK_TIMEOUT_SECONDS + 20:
+    limit = LISTEN_TIMEOUT_SECONDS if doc.get("stage") == "listening" else PICK_TIMEOUT_SECONDS
+    if status == "picking" and started and (datetime.utcnow() - started).total_seconds() > limit + 20:
         status, doc = "failed", {**doc, "failure": "timeout"}
+    message = PICK_FAILURES.get(doc.get("failure") or "failed") if status == "failed" else ""
     return {
         "set_id": doc["set_id"],
         "status": status,
@@ -105,10 +114,16 @@ def _set_view(doc: dict) -> dict:
         "title": doc.get("title") or "",
         "query": doc.get("query") or "",
         "stage": doc.get("stage") or "captions",
+        "listened": doc.get("listened") if doc.get("stage") == "listening" else None,
         "updated_at": doc.get("updated_at"),
         "moment_count": len(doc.get("moments") or []) if status == "ready" else 0,
-        "message": PICK_FAILURES.get(doc.get("failure") or "failed") if status == "failed" else "",
+        "message": message.format(minutes=int(_max_listen_seconds() // 60)),
     }
+
+
+def _max_listen_seconds() -> float:
+    from ..core.config import get_settings
+    return float(getattr(get_settings(), "MAX_WHISPER_AUDIO_DURATION_SECONDS", 1200.0))
 
 
 async def _video_rights(user_id: str, video_id: str) -> Dict[str, Any]:
@@ -129,23 +144,47 @@ async def _find_moments(user_id: str, video_id: str, query: str, set_id: str = "
     from ..services.transcript_service import (
         CaptionsUnreachable, VideoUnavailableError, get_transcript_service,
     )
+    sets = await _short_sets()
+    service = await get_transcript_service()
+
+    listened = {"part": 0}
+
+    async def heard(message: str) -> None:
+        # The transcript service reports when captions failed and it starts listening
+        # instead, then each one-minute part it works through.
+        if "whisper" not in message.lower():
+            return
+        part = _LISTEN_PART.search(message)
+        done, total = (int(part.group(1)) - 1, int(part.group(2))) if part else (0, 0)
+        if part and done == listened["part"] and done:
+            return
+        listened["part"] = done
+        await sets.update_one(
+            {"set_id": set_id, "status": "picking"},
+            {"$set": {"stage": "listening", "listened": {"done": done, "total": total}}},
+        )
+
     try:
-        # Whisper is left out: transcribing a whole video would turn seconds into many minutes.
-        result = await (await get_transcript_service()).get_transcript(video_id, allow_whisper=False)
+        result = await service.get_transcript(video_id, progress_cb=heard, allow_whisper=True)
     except VideoUnavailableError:
         return {"failure": "unavailable"}
     except CaptionsUnreachable:
         return {"failure": "no_captions"}
     transcript = (result or {}).get("transcript") or []
     if not transcript:
-        return {"failure": "no_captions"}
+        # No captions, and listening was skipped or failed: say so when the length is the reason.
+        from ..services.media_probe import get_video_duration_seconds
+        length = await asyncio.to_thread(get_video_duration_seconds, video_id)
+        return {"failure": "too_long" if length and length > _max_listen_seconds() else "no_captions"}
+    if sum(len(str(line.get("text") or "").split()) for line in transcript) < MIN_SPOKEN_WORDS:
+        return {"failure": "no_speech"}
     last = transcript[-1]
     video_end = float(last.get("end") or (float(last.get("start") or 0.0) + float(last.get("duration") or 0.0)))
     if video_end < MIN_VIDEO_SECONDS:
         return {"failure": "too_short"}
 
     # Shown on the waiting screen; the pick itself does not depend on it.
-    await (await _short_sets()).update_one({"set_id": set_id, "status": "picking"}, {"$set": {"stage": "moments"}})
+    await sets.update_one({"set_id": set_id, "status": "picking"}, {"$set": {"stage": "moments"}})
     rights = await _video_rights(user_id, video_id)
     moments = await asyncio.to_thread(pick_moments, transcript, video_id, query, rights["title"])
     if not moments:
@@ -162,7 +201,7 @@ async def _find_moments(user_id: str, video_id: str, query: str, set_id: str = "
 async def _run_pick(set_id: str, user_id: str, video_id: str, query: str) -> None:
     """Find the moments and store them. Every path ends in "ready" or "failed"."""
     try:
-        outcome = await asyncio.wait_for(_find_moments(user_id, video_id, query, set_id), timeout=PICK_TIMEOUT_SECONDS)
+        outcome = await asyncio.wait_for(_find_moments(user_id, video_id, query, set_id), timeout=LISTEN_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         logger.warning("Picking shorts for %s timed out", video_id)
         outcome = {"failure": "timeout"}
@@ -367,6 +406,26 @@ async def list_reel_sources(current_user: dict = Depends(get_current_user)):
     return {"sources": sources}
 
 
+async def _begin_pick(set_id: str, user_id: str, video_id: str, query: str, title: str) -> dict:
+    now = datetime.utcnow()
+    fresh = {
+        "set_id": set_id, "user_id": user_id, "video_id": video_id, "query": query, "title": title,
+        "status": "picking", "stage": "captions", "listened": None, "failure": "", "moments": [],
+        "picker_version": PICKER_VERSION,
+        "started_at": now, "updated_at": now,
+    }
+    await (await _short_sets()).update_one({"set_id": set_id}, {"$set": fresh, "$setOnInsert": {"created_at": now}}, upsert=True)
+    task = asyncio.create_task(_run_pick(set_id, user_id, video_id, query))
+    _PICKS[set_id] = (user_id, task)
+
+    def forget(done, sid=set_id):
+        if _PICKS.get(sid, (None, None))[1] is done:
+            _PICKS.pop(sid, None)
+
+    task.add_done_callback(forget)
+    return _set_view(fresh)
+
+
 @router.post("/shorts")
 async def start_shorts(payload: ShortsRequest, current_user: dict = Depends(get_current_user)):
     """Pick the best moments of one video. Asking again for the same video and search returns the same set."""
@@ -387,23 +446,7 @@ async def start_shorts(payload: ShortsRequest, current_user: dict = Depends(get_
     if set_id not in running and len(running) >= MAX_PICKS_PER_USER:
         raise HTTPException(429, "We are still finding moments in the videos you already started. Try again in a moment.")
 
-    now = datetime.utcnow()
-    fresh = {
-        "set_id": set_id, "user_id": user_id, "video_id": payload.video_id, "query": query,
-        "title": (doc or {}).get("title") or " ".join(payload.title.split()),
-        "status": "picking", "stage": "captions", "failure": "", "moments": [], "picker_version": PICKER_VERSION,
-        "started_at": now, "updated_at": now,
-    }
-    await sets.update_one({"set_id": set_id}, {"$set": fresh, "$setOnInsert": {"created_at": now}}, upsert=True)
-    task = asyncio.create_task(_run_pick(set_id, user_id, payload.video_id, query))
-    _PICKS[set_id] = (user_id, task)
-
-    def forget(done, sid=set_id):
-        if _PICKS.get(sid, (None, None))[1] is done:
-            _PICKS.pop(sid, None)
-
-    task.add_done_callback(forget)
-    return _set_view(fresh)
+    return await _begin_pick(set_id, user_id, payload.video_id, query, (doc or {}).get("title") or " ".join(payload.title.split()))
 
 
 @router.get("/shorts")
@@ -424,7 +467,15 @@ async def get_shorts(set_id: str, current_user: dict = Depends(get_current_user)
     """Where the picking stands: picking, ready or failed (with a plain reason)."""
     if not SHORT_SET_ID.match(set_id):
         raise HTTPException(404, "Shorts not found")
-    return _set_view(await _owned_set(set_id, current_user))
+    doc = await _owned_set(set_id, current_user)
+    user_id = current_user["sub"]
+    stale = doc.get("status") == "ready" and doc.get("picker_version") != PICKER_VERSION
+    if stale and set_id not in _PICKS:
+        # Moments from an older picker are not shown again: the same video and search are picked afresh.
+        busy = sum(1 for owner, task in _PICKS.values() if owner == user_id and not task.done())
+        if busy < MAX_PICKS_PER_USER:
+            return await _begin_pick(set_id, user_id, doc["video_id"], doc.get("query") or "", doc.get("title") or "")
+    return _set_view(doc)
 
 
 class RenderReelRequest(BaseModel):

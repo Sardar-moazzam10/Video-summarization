@@ -105,7 +105,7 @@ if __name__ == "__main__":
         t0 = time.time()
         segs = build_semantic_segments(raw, vid, S.SEGMENT_MIN_SECONDS, S.SEGMENT_MAX_SECONDS)
         clear_cache()
-        cps = asyncio.run(extract_concepts(segs, total_duration=total, top_k=S.CONCEPT_TOP_K, use_llm=False))
+        cps = asyncio.run(extract_concepts(segs, total_duration=total, top_k=S.CONCEPT_TOP_K))
         pool = sum(s.duration for s in segs)
         print(f"[{vid}] {meta['genre']:<20} {len(segs)} segments, pool {pool/60:.0f}min, "
               f"analysis {time.time()-t0:.0f}s", flush=True)

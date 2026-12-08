@@ -20,6 +20,8 @@ const FAILED = ['error', 'cancelled'];
 // Moments picked straight from one video have their own kind of id; anything else is a summary.
 const SHORT_SET = /^sv[0-9a-f]{30}$/;
 const PICK_STEPS = [['captions', 'doc', 'Reading what is said'], ['moments', 'reel', 'Choosing the best moments']];
+// A video without captions is listened to instead, which takes minutes.
+const LISTEN_STEPS = [['captions', 'doc', 'No captions on this video'], ['listening', 'play', 'Listening to what is said'], PICK_STEPS[1]];
 
 /**
  * The moments of one video, picked right after "Get shorts". Shows the video while the
@@ -95,7 +97,13 @@ function PickedShortsPage({ setId }) {
   };
 
   const thumb = thumbUrl(set?.video_id);
-  const stage = PICK_STEPS.findIndex(([key]) => key === set?.stage);
+  const listening = set?.stage === 'listening';
+  // Once listening has started the list keeps its three steps, so nothing jumps when it ends.
+  const [listened, setListened] = useState(false);
+  useEffect(() => { if (listening) setListened(true); }, [listening]);
+  const steps = listening || listened ? LISTEN_STEPS : PICK_STEPS;
+  const stage = steps.findIndex(([key]) => key === set?.stage);
+  const heard = set?.listened?.total ? Math.round((set.listened.done / set.listened.total) * 100) : 0;
 
   return (
     <div className="vf-lib vf-rp">
@@ -114,12 +122,23 @@ function PickedShortsPage({ setId }) {
               <h1>Finding the best moments</h1>
               {set?.title && <p>{set.title}</p>}
               <ol className="vf-pk-steps">
-                {PICK_STEPS.map(([key, icon, label], i) => (
+                {steps.map(([key, icon, label], i) => (
                   <li key={key} className={i < stage ? 'is-done' : i === Math.max(stage, 0) ? 'is-now' : ''}>
                     <span><ShellIcon name={icon} size={16} /></span>{label}
+                    {key === 'listening' && listening && set.listened?.total > 0 && (
+                      <em>{set.listened.done} of {set.listened.total} min</em>
+                    )}
                   </li>
                 ))}
               </ol>
+              {listening && (
+                <div className="vf-pk-listen">
+                  <div className="vf-pk-bar" role="progressbar" aria-label="Listening" aria-valuemin={0} aria-valuemax={100} aria-valuenow={heard}>
+                    <i style={{ width: `${Math.max(heard, 4)}%` }} />
+                  </div>
+                  <small>This takes a few minutes. You can leave this page and come back from Shorts.</small>
+                </div>
+              )}
             </div>
           </div>
           <div className="vf-pk-rows" aria-hidden="true"><i /><i /><i /></div>

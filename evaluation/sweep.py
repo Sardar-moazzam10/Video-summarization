@@ -26,7 +26,7 @@ else:
         sents=build_sentences(raw)
         segs=build_semantic_segments(raw,vid,S.SEGMENT_MIN_SECONDS,S.SEGMENT_MAX_SECONDS)
         clear_cache()
-        cps=asyncio.run(extract_concepts(segs,total_duration=total,top_k=S.CONCEPT_TOP_K,use_llm=False))
+        cps=asyncio.run(extract_concepts(segs,total_duration=total,top_k=S.CONCEPT_TOP_K))
         A[vid]=dict(segs=segs,cps=cps,sents=sents,total=total,pool=sum(s.duration for s in segs),
                     gold=meta['concepts'],genre=meta['genre'])
         print(f"cached {vid}",flush=True)
