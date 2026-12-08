@@ -162,12 +162,10 @@ def integration_mocks():
         patch("backend.api.merge.append_event", new_callable=AsyncMock),
         patch("backend.api.merge.finalize_shadow_manifest", new_callable=AsyncMock),
         patch("backend.api.merge._freeze_job_rights", new_callable=AsyncMock, return_value={}),
-        patch("backend.services.vector_store.get_vector_store") as vector_store,
         patch("backend.services.manifest_boundary_repair.probe_rendered_duration", return_value=None),
         patch("backend.api.merge.asyncio.to_thread", side_effect=immediate_to_thread),
         patch("backend.api.merge.asyncio.sleep", new_callable=AsyncMock),
     ):
-        vector_store.return_value.is_video_indexed.return_value = True
         yield {
             "selection": mock_selection,
             "fusion": mock_fusion,

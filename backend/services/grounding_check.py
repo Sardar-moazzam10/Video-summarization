@@ -17,7 +17,7 @@ Real anchor case (job YIszsqhLGIs, 20-min COMPREHENSIVE profile): a
 745-word, clean fusion narrative about failure/risk/trust produced a
 summary whose second half drifted into DailyMail-style navigation text.
 Per-sentence cosine similarity against the source (BAAI/bge-base-en-v1.5,
-the same embedder singleton already used by fusion_engine/vector_store)
+the same embedder singleton already used by fusion_engine)
 split cleanly:
 
     text                                           best-match similarity
@@ -41,7 +41,7 @@ grounding must not rely on a denylist alone.
 
 from dataclasses import dataclass, field
 import re
-from typing import List, Optional, Sequence
+from typing import List
 
 from .summarization_policy import _embed as _embed_sentences
 
@@ -406,143 +406,3 @@ def drop_sentences_with_unsupported_names(summary_text: str, source_text: str):
         else:
             kept.append(sentence)
     return " ".join(kept).strip(), dropped
-
-
-# =====================================================
-# CONTRADICTION CHECK
-# =====================================================
-#
-# Cosine similarity and name checks both pass a sentence that reuses the
-# source's words with the meaning flipped. Anchor case (job f3906d13, TED talk
-# RcGyVTAoXEU): the talk says heavy stress raised the risk of dying by 43%
-# "but that was only true for the people who also believed that stress is
-# harmful"; the summary said "people who believe stress is harmful for their
-# health are no more likely to die". An NLI cross-encoder reads the source
-# passage as premise and the summary sentence as hypothesis; a sentence that
-# some nearby passage contradicts and none supports is not published.
-#
-# The claim and its qualifier often sit in consecutive caption sentences, so
-# premises are short windows of consecutive source sentences, not single ones.
-
-import logging
-import threading
-
-logger = logging.getLogger(__name__)
-
-NLI_MODEL_NAME = "cross-encoder/nli-deberta-v3-xsmall"
-NLI_LABELS = ("contradiction", "entailment", "neutral")   # order from the model card
-CONTRADICTION_THRESHOLD = 0.80
-SUPPORT_THRESHOLD = 0.50
-PREMISE_WINDOW = 3          # consecutive source sentences per premise
-# A qualifier often sits beside, not inside, the closest passage (anchor case:
-# the contradicting windows ranked 4th-6th by similarity).
-PREMISES_PER_SENTENCE = 6   # closest windows checked for each summary sentence
-# Unpunctuated auto-captions split into run-on "sentences"; a replacement far
-# longer than the sentence it stands in for would blow the summary's length.
-MAX_REPLACEMENT_LENGTH_RATIO = 2.0
-# Bounds the check's CPU time and peak memory: DeBERTa attention grows with the
-# square of the input, and run-on caption windows can be very long.
-NLI_MAX_TOKENS = 256
-NLI_BATCH_SIZE = 8
-
-_nli_model = None
-_nli_lock = threading.Lock()
-
-
-def get_nli_model():
-    """Shared CPU cross-encoder, or None when it cannot be loaded."""
-    global _nli_model
-    if _nli_model is None:
-        with _nli_lock:
-            if _nli_model is None:
-                try:
-                    from sentence_transformers import CrossEncoder
-                    from ..core.config import get_hf_token
-                    token = get_hf_token()
-                    # Local cache first (no network round trip); download only if missing.
-                    try:
-                        _nli_model = CrossEncoder(NLI_MODEL_NAME, device="cpu", token=token,
-                                                  max_length=NLI_MAX_TOKENS, local_files_only=True)
-                    except Exception:
-                        _nli_model = CrossEncoder(NLI_MODEL_NAME, device="cpu", token=token,
-                                                  max_length=NLI_MAX_TOKENS)
-                except Exception:
-                    logger.exception("Contradiction check unavailable: could not load %s", NLI_MODEL_NAME)
-                    return None
-    return _nli_model
-
-
-def _window_starts(count: int) -> range:
-    return range(max(1, count - PREMISE_WINDOW + 1))
-
-
-def _premise_windows(source_sentences: Sequence[str]) -> List[str]:
-    return [" ".join(source_sentences[i:i + PREMISE_WINDOW]) for i in _window_starts(len(source_sentences))]
-
-
-@dataclass
-class ContradictedSentence:
-    sentence: str
-    premise: str
-    contradiction: float
-    replacement: Optional[str]
-
-
-def replace_contradicted_sentences(summary_text: str, source_text: str, embedder=None, nli=None):
-    """Return (text, contradicted).
-
-    A contradicted sentence is replaced by the source sentence closest to it
-    (the speaker's own words on the same point), or dropped when that sentence
-    is already in the output or is a run-on caption far longer than it.
-    Fails open, with an error logged, when the embedder or NLI model is
-    unavailable or the model call fails (e.g. out of memory).
-    """
-    import numpy as np
-
-    summary_sentences = _sentence_split(summary_text)
-    source_sentences = _sentence_split(source_text)
-    if not summary_sentences or not source_sentences:
-        return summary_text, []
-    nli = nli or get_nli_model()
-    if nli is None:
-        return summary_text, []
-    windows = _premise_windows(source_sentences)
-    vectors = _embed_sentences(list(summary_sentences) + list(source_sentences), embedder)
-    if vectors is None:
-        logger.error("Contradiction check skipped: sentence embedder unavailable")
-        return summary_text, []
-    n, w = len(summary_sentences), len(windows)
-    summary_vecs, source_vecs = vectors[:n], vectors[n:]
-    # A window's direction is the sum of its sentences' (one embedding pass, not two).
-    window_vecs = np.stack([source_vecs[i:i + PREMISE_WINDOW].sum(axis=0) for i in _window_starts(len(source_sentences))])
-    window_vecs /= np.maximum(np.linalg.norm(window_vecs, axis=1, keepdims=True), 1e-9)
-
-    k = min(PREMISES_PER_SENTENCE, w)
-    closest = np.argsort(-(summary_vecs @ window_vecs.T), axis=1)[:, :k]
-    pairs = [(windows[j], sentence) for sentence, row in zip(summary_sentences, closest) for j in row]
-    try:
-        scores = np.asarray(nli.predict(pairs, apply_softmax=True, batch_size=NLI_BATCH_SIZE,
-                                        show_progress_bar=False)).reshape(n, k, len(NLI_LABELS))
-    except Exception:
-        logger.exception("Contradiction check skipped: NLI model call failed")
-        return summary_text, []
-    c, e = NLI_LABELS.index("contradiction"), NLI_LABELS.index("entailment")
-
-    kept, contradicted = [], []
-    best_source = (summary_vecs @ source_vecs.T).argmax(axis=1)
-    for i, sentence in enumerate(summary_sentences):
-        worst = int(scores[i, :, c].argmax())
-        if scores[i, worst, c] >= CONTRADICTION_THRESHOLD and scores[i, :, e].max() < SUPPORT_THRESHOLD:
-            from .text_normalization import NON_SPEECH_CUE
-            replacement = " ".join(NON_SPEECH_CUE.sub(" ", source_sentences[int(best_source[i])]).split())
-            too_long = len(replacement.split()) > MAX_REPLACEMENT_LENGTH_RATIO * len(sentence.split())
-            if too_long or replacement in kept:
-                replacement = None
-            else:
-                kept.append(replacement)
-            contradicted.append(ContradictedSentence(
-                sentence=sentence, premise=windows[int(closest[i, worst])],
-                contradiction=round(float(scores[i, worst, c]), 3), replacement=replacement))
-        else:
-            kept.append(sentence)
-    return " ".join(kept).strip(), contradicted

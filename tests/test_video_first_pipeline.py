@@ -91,8 +91,6 @@ async def _run(job, *, summarize_side_effect=None, reel_side_effect=None, call_o
     }
     fake_fusion_engine = MagicMock()
     fake_fusion_engine.fuse_transcripts = MagicMock(return_value=fake_fusion_result)
-    fake_vector_store = MagicMock()
-    fake_vector_store.is_video_indexed.return_value = True
 
     def fake_summarize(*args, **kwargs):
         if call_order is not None:
@@ -131,7 +129,6 @@ async def _run(job, *, summarize_side_effect=None, reel_side_effect=None, call_o
     with patch("backend.api.merge.get_jobs_collection", new_callable=AsyncMock) as mock_get_collection, \
          patch("backend.api.merge.fetch_transcripts_with_segments", new_callable=AsyncMock) as mock_fetch, \
          patch("backend.api.merge.get_fusion_engine", return_value=fake_fusion_engine), \
-         patch("backend.services.vector_store.get_vector_store", return_value=fake_vector_store), \
          patch("backend.api.merge.run_semantic_selection", side_effect=fake_run_semantic_selection), \
          patch("backend.services.video_service.VideoService.download_videos", new_callable=AsyncMock) as mock_dl, \
          patch("backend.services.video_service.VideoService.generate_highlight_reel",

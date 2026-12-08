@@ -99,7 +99,7 @@ def degeneration_flag(text: str) -> bool:
 
 # ── BART runner ────────────────────────────────────────────────────────────────
 def run_bart(narrative: str, target_words: int) -> dict:
-    """Run DistilBART summarization and collect metrics."""
+    """Run the app's extractive summarizer and collect metrics."""
     from backend.services.summarization_service import get_summarization_service
     from backend.services.duration_profiles import get_summarization_config
 
@@ -110,37 +110,17 @@ def run_bart(narrative: str, target_words: int) -> dict:
     fallback_called = [False]
     retry_called = [False]
 
-    # Monkey-patch to track fallback/retry without touching prod code
-    original_chunk = svc._summarize_chunk.__func__
-
-    def patched_chunk(self, text, target, cfg, mode="compress"):
-        result = original_chunk(self, text, target, cfg, mode)
-        # heuristic: if result == simple truncation, it's a fallback
-        trunc = " ".join(text.split()[:target])
-        if result.strip() == trunc.strip():
-            fallback_called[0] = True
-        return result
-
-    import types
-    svc._summarize_chunk = types.MethodType(patched_chunk, svc)
-
     try:
         summary, decision = svc.summarize_with_policy(narrative, target_words, PROFILE)
     except Exception as e:
         print(f"  [BART] Exception: {e}")
         summary = ""
         decision = {}
-    finally:
-        # restore
-        svc._summarize_chunk = types.MethodType(
-            lambda self, text, target, cfg, mode="compress": original_chunk(self, text, target, cfg, mode),
-            svc
-        )
 
     latency = time.time() - t0
 
     return {
-        "model": "DistilBART",
+        "model": "Extractive (app)",
         "summary": summary,
         "latency_s": round(latency, 2),
         "failure": fallback_called[0] or not summary,

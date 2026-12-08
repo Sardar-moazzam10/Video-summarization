@@ -34,26 +34,3 @@ async def test_video_download_and_semantic_overlap():
     with open("backend/api/merge.py", "r") as f:
         content = f.read()
         assert "asyncio.gather(download_task, semantic_task" in content, "asyncio.gather must be used for concurrency"
-
-@pytest.mark.asyncio
-async def test_bart_inference_mode_and_beams():
-    from backend.services.summarization_service import _get_pipeline, _tokenizer_lock
-    import torch
-    
-    with patch("backend.services.summarization_service._model") as mock_model, \
-         patch("backend.services.summarization_service._tokenizer") as mock_tok, \
-         patch("torch.inference_mode") as mock_inference_mode:
-        
-        mock_model.generate.return_value = [[1, 2, 3]]
-        mock_tok.return_value = {"input_ids": "ids", "attention_mask": "mask"}
-        mock_tok.decode.return_value = "summary text"
-        
-        pipe = _get_pipeline()
-        res = pipe("test text")
-        
-        assert res == [{"summary_text": "summary text"}]
-        mock_inference_mode.assert_called_once()
-        
-        mock_model.generate.assert_called_once()
-        _, kwargs = mock_model.generate.call_args
-        assert kwargs.get("num_beams") == 4

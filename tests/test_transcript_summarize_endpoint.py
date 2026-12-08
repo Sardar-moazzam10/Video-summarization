@@ -65,7 +65,7 @@ def test_quick_summary_is_the_speakers_own_sentences_from_the_whole_text():
     filler = " ".join(f"Number {i} is a plain sentence about nothing much at all." for i in range(400))
     text = filler + " The panic monster wakes up when a deadline gets close. The monkey takes the wheel and plays games."
     service = TranscriptService(MagicMock())
-    with patch("backend.services.summarization_service._get_pipeline", side_effect=AssertionError("model called")),          patch("backend.services.fusion_engine.get_sentence_transformer", return_value=TopicEmbedder()):
+    with patch("backend.services.fusion_engine.get_sentence_transformer", return_value=TopicEmbedder()):
         out = service.summarize(text, max_length=60)
     from backend.services.summarization_policy import split_sentences
     assert out and all(sentence in text for sentence in split_sentences(out))

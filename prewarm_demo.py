@@ -157,14 +157,7 @@ def unpin_video(video_id: str) -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 def preload_models() -> None:
-    """Load BART + Sentence-BERT so the first real request skips cold start."""
-    try:
-        from backend.services.summarization_service import _get_pipeline
-        _get_pipeline()
-        _ok("BART summarization model loaded")
-    except Exception as e:
-        _warn(f"BART preload failed: {e}")
-
+    """Load Sentence-BERT so the first real request skips cold start."""
     try:
         from backend.services.fusion_engine import get_sentence_transformer
         get_sentence_transformer()

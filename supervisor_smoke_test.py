@@ -53,17 +53,6 @@ def run_smoke_test():
     except Exception as e:
         print_status("MongoDB Connectivity", False, "Could not connect to MongoDB. Is Docker running?")
 
-    # 5. BART model availability
-    try:
-        from transformers import pipeline
-        try:
-            pl = pipeline("summarization", model="sshleifer/distilbart-cnn-12-6", local_files_only=True)
-            print_status("BART Model (Local)", True, "sshleifer/distilbart-cnn-12-6 is cached locally")
-        except Exception as e:
-            print("⚠️ WARN | BART Model (Local)          | Not cached. Will download on first run.")
-    except Exception as e:
-        pass
-
     # 6. BGE model availability
     try:
         from sentence_transformers import SentenceTransformer

@@ -22,9 +22,6 @@ sentence-transformers>=2.2.2
 openai-whisper>=20231117
 accelerate>=0.26.0     # efficient model loading (required for large transformers)
 
-# --- Vector Search ---
-faiss-cpu>=1.7.4
-
 # --- Transcript Fetching ---
 youtube-transcript-api>=1.0.0
 yt-dlp>=2024.1.0

@@ -435,7 +435,6 @@ async def test_integration_pipeline_creates_shadow_events(fake_db):
         patch("backend.api.merge._active_jobs", {"integration-job-1": job}),
         patch("backend.api.merge.fetch_transcripts_with_segments", new_callable=AsyncMock, return_value=({"vid1": "text"}, {"vid1": [{"text": "text", "start": 0, "duration": 1}]})),
         patch("backend.api.merge.get_fusion_engine") as fake_ff,
-        patch("backend.services.vector_store.get_vector_store"),
         patch("backend.services.summarization_service.get_summarization_service") as fake_ss,
         patch("backend.api.merge.asyncio.sleep", new_callable=AsyncMock),
     ):

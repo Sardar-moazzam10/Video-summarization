@@ -13,7 +13,7 @@ synthetic examples, so this test suite validates against the actual
 failure it was written for.
 
 These tests load the real SBERT embedder (BAAI/bge-base-en-v1.5, the
-same singleton fusion_engine/vector_store already keep warm) rather than
+same singleton fusion_engine already keeps warm) rather than
 mocking it — that's the point: a mocked embedder can't tell us whether
 the real similarity signal actually separates real hallucination from
 real grounded content.

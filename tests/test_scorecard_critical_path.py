@@ -37,7 +37,7 @@ async def test_process_merge_job_does_not_await_scorecard(mock_db, active_job):
         # We need to stub out the heavy parts so the test runs fast.
         with patch("backend.services.video_service.VideoService.download_videos", new_callable=AsyncMock) as mock_dl, \
              patch("backend.api.merge.fetch_transcripts_with_segments", new_callable=AsyncMock) as mock_fetch, \
-             patch("backend.api.merge.get_fusion_engine") as mock_fusion, patch("backend.services.vector_store.get_vector_store", new_callable=AsyncMock), \
+             patch("backend.api.merge.get_fusion_engine") as mock_fusion, \
              patch("backend.api.merge.run_semantic_selection", new_callable=AsyncMock) as mock_select, \
              patch("backend.services.summarization_service.SummarizationService.summarize_with_policy") as mock_sum_policy, \
              patch("backend.services.summarization_service.SummarizationService.hierarchical_summarize") as mock_sum_hier, \

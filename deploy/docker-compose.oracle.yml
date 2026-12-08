@@ -1,0 +1,82 @@
+# Production stack for one server: Caddy (HTTPS) -> API + merge worker + Redis.
+# MongoDB is external (Atlas): MONGODB_URI comes from the repo-root .env.
+#
+# Run from the repo root:
+#   docker compose --env-file .env -f deploy/docker-compose.oracle.yml up -d --build
+
+x-app-common: &app-common
+  build: ..
+  image: vidfusion:latest
+  env_file: ../.env
+  restart: unless-stopped
+  volumes:
+    - audio_cache:/app/audio_cache   # API serves files the worker writes: must be shared
+    - faiss_index:/app/faiss_index
+    - hf_cache:/root/.cache          # models downloaded at runtime survive restarts
+  environment:
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        ipv4_address: 172.28.0.10   # must match TRUSTED_PROXY_IPS in .env
+    depends_on:
+      - app
+
+  app:
+    <<: *app-common
+    # No public port: only Caddy reaches it.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+
+  merge-worker:
+    <<: *app-common
+    command: ["python", "-m", "backend.workers.merge_worker"]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  audio_cache:
+  faiss_index:
+  hf_cache:
+  redis_data:
+  caddy_data:
+  caddy_config:

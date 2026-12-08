@@ -20,24 +20,10 @@ def test_broad_search_title_does_not_erase_source_subtopics():
     assert kept == concepts
 
 
-def test_unpunctuated_captions_are_bounded_without_losing_words():
-    text = ' '.join(f'word{i}' for i in range(1500))
-    chunks = SummarizationService._split_into_chunks(text, 400)
-    assert max(len(c.split()) for c in chunks) <= 400
-    assert ' '.join(chunks) == text
-
-
 def test_source_boundaries_survive_cleaning():
     assert SummarizationService._clean_text('First clip here\n\nSecond clip here') == 'First clip here\n\nSecond clip here'
 
 
-def test_final_compression_keeps_later_sections_and_complete_sentences():
-    sections = ['Memory stores active programs. Extra detail about memory usage.',
-                'Keyboards need careful cleaning. Extra detail about cleaning equipment.',
-                'Phishing emails steal passwords. Extra detail about suspicious messages.']
-    result = SummarizationService._balance_chunk_summaries(sections, 15)
-    assert result == ('Memory stores active programs. Keyboards need careful cleaning. '
-                      'Phishing emails steal passwords.')
 
 
 def test_topic_is_a_content_phrase_not_opening_fragment():

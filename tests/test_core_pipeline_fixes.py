@@ -109,23 +109,6 @@ def test_names_that_are_in_the_source_are_kept():
     assert kept == summary
 
 
-def test_summarizer_applies_the_name_check_to_each_chunk():
-    from backend.services import summarization_service as ss
-
-    service = ss.SummarizationService.__new__(ss.SummarizationService)
-    fake_pipe = lambda text, **kw: [{"summary_text": REAL_BART_OUTPUT}]
-    from backend.services.duration_profiles import get_profile, get_summarization_config
-    config = get_summarization_config(get_profile(5))  # the real 5-minute config
-    service._ensure_complete_sentences = lambda s: s
-    with patch.object(ss, "_get_pipeline", return_value=fake_pipe), \
-         patch.object(ss, "_count_tokens", return_value=300), \
-         patch.object(ss, "check_grounding", return_value=MagicMock(is_grounded=True, reasons=[])), \
-         patch.object(ss, "_looks_degenerate", return_value=""):
-        out = service._summarize_chunk(SOURCE * 3, 60, config)
-    assert "Bob Greene" not in out and "CNN" not in out
-    assert "I'm enough" in out
-
-
 # 4. Cold start loaded the embedding model twice: one network-checked load that
 #    was immediately thrown away, then the local-cache load (2.2 s of 3.5 s wasted).
 

@@ -14,7 +14,6 @@ async def test_backend_lifespan_does_not_probe_unavailable_ollama():
     database.__getitem__.return_value = MagicMock()
 
     with (
-        patch("backend.services.summarization_service._get_pipeline"),
         patch("backend.services.fusion_engine.get_sentence_transformer"),
         patch("backend.services.rights_service.ensure_rights_indexes", new_callable=AsyncMock),
         patch("backend.services.acquisition_service.ensure_acquisition_indexes", new_callable=AsyncMock),

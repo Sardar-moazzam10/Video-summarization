@@ -4098,26 +4098,26 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                     f"[Fusion 2/2] Selected-segments pass: "
                     f"{len(fusion_result.topics)} topics, "
                     f"{len(fusion_result.narrative.split())} words "
-                    f"— this is the BART input"
+                    f"— this is the summarizer input"
                 )
 
-                # STAGE 4: Summarizing (85-92%) - BART-large-CNN Hierarchical
+                # STAGE 4: Summarizing (85-92%) - extractive sentence selection
                 await update_status(
                     JobStatus.SUMMARIZING,
                     86,
-                    "Running BART-large-CNN hierarchical summarization on selected content..."
+                    "Picking the key sentences from the speakers..."
                 )
 
                 from ..services.summarization_service import get_summarization_service
 
-                print(f"[BART] Input narrative: {len(fusion_result.narrative.split())} words")
+                print(f"[Summarizer] Input narrative: {len(fusion_result.narrative.split())} words")
                 summarizer_svc = get_summarization_service()
                 t_bart_start = perf_counter()
                 loop = asyncio.get_running_loop()
 
                 def on_bart_chunk_done(done: int, total: int):
                     pct = min(91, 86 + int(5 * (done / max(total, 1))))
-                    msg = f"Running BART-large-CNN summarization (Chunk {done}/{total})..."
+                    msg = "Picking the key sentences from the speakers..."
                     try:
                         asyncio.run_coroutine_threadsafe(
                             update_status(JobStatus.SUMMARIZING, pct, msg),
@@ -4177,7 +4177,7 @@ async def process_merge_job(job_id: str, is_worker: bool = False, retain_seconds
                 await update_status(
                     JobStatus.SUMMARIZING,
                     90,
-                    f"BART summary ready: {len(summary_text.split())} words",
+                    f"Summary ready: {len(summary_text.split())} words",
                     stage_name="bart_summarization",
                     stage_duration=t_bart_dur,
                 )
