@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Sequence
 from .semantic_segmenter import Sentence, build_sentences, segment_semantically
 
 # Stored with every set of picks; a set made by an older picker is picked again.
-PICKER_VERSION = "moments-v3"
+PICKER_VERSION = "moments-v4"
 
 MIN_SECONDS = 25.0
 MAX_SECONDS = 60.0
@@ -35,12 +35,19 @@ now ll re ve m d going go get got one like know think want let lets gonna kind s
 things actually basically okay ok yeah right well
 """.split())
 
-# A sentence opening with one of these leans on what was said before it.
+# Spoken sentences often open with one of these; it says nothing about whether the
+# sentence stands alone, so the word after it is the one that is checked.
+_OPENERS = frozenset("so and now okay ok well alright yeah yes see look basically actually".split())
+# A sentence whose first real word is one of these leans on what was said before it:
+# a pronoun with nothing to point at, a joining word, or a verb with its subject left out.
 _LEANS_BACK = frozenset("""
-and but or so because which that then also however though although yet nor it its it's
+but or because which that then also however though although yet nor it its it's
 this these those they them he she his her their there here anyway otherwise instead
-therefore thus hence meanwhile similarly likewise again like
+that's they're they've they'll he's she's
+therefore thus hence meanwhile similarly likewise again like whereas maybe kind
 is are was were of to in on at for with from by as than across between into
+isn't aren't wasn't weren't doesn't don't didn't hasn't haven't hadn't won't wouldn't can't
+couldn't shouldn't does did has had
 """.split())
 # A clip ending on one of these stops in the middle of a thought.
 _LEFT_HANGING = frozenset("""
@@ -74,10 +81,25 @@ _SETS_UP_NEXT = re.compile(
     r"(first|second|third|next|number one|number two)( one| thing| up| bucket| step)? (is|are|we|let's|up)|"
     r"moving on|now let's|in the next|coming up|here's (how|what|why)|the (first|next) (one|thing|step|bucket))\b"
 )
+_COUNTS_BACK = re.compile(r"^(?:[a-z']+,? ){0,4}of (which|these|those|them)\b")
+# An opening that only says what the speaker is about to do.
+_ANNOUNCES = re.compile(
+    r"\b(i will|i'll|i'm going to|i am going to|i want to|we will|we'll|we're going to|we are going to|let me|let's)"
+    r"( quickly| briefly| just| first| now)? (explain|show|talk|tell|walk|cover|discuss|go over|go through|look at|"
+    r"take a look|share|break down|teach|learn|see|dive|start|begin)\b|"
+    r"\b(in this (video|lesson|tutorial|episode|lecture|session)|by the end of this)\b"
+)
+# A last sentence that draws the conclusion gives the moment its point.
+_CONCLUDES = re.compile(
+    r"^(?:(?:so|and|now|okay|well),? )*(so as you can see|that's why|that is why|that's the reason|that is the reason|that's exactly why|which means|"
+    r"this means|that means|in short|in other words|the point is|the bottom line|this is why|this is how|that's how)\b"
+)
+# "..., right?" and "..., okay?" are statements said with a rising voice, not questions left open.
+_TAG_QUESTION = re.compile(r"\b(right|okay|ok|yeah|no|you know|isn't it|correct)\?$")
 # Talk that points at an earlier part of the video the viewer of the short never saw.
 _POINTS_BACK = re.compile(
     r"\b(we (just )?(talked|spoke|discussed|covered|saw|looked)|as i (said|mentioned)|like i (said|mentioned)|"
-    r"i (just )?(mentioned|showed)|(mentioned|said|showed) (earlier|before)|from earlier|in the (last|previous) (video|section|part))\b"
+    r"i (just )?(mentioned|showed)|what (i|we) just|(mentioned|said|showed) (earlier|before)|from earlier|in the (last|previous) (video|section|part))\b"
 )
 
 
@@ -87,6 +109,24 @@ def _words(text: str) -> List[str]:
 
 def _keywords(text: str) -> List[str]:
     return [w for w in _words(text) if w not in _STOP and len(w) >= 2]
+
+
+def _first_real_word(text: str) -> str:
+    """The first word after any opener such as "So" or "And now"."""
+    for word in _words(text):
+        if word not in _OPENERS:
+            return word
+    return ""
+
+
+def _leans_back(text: str) -> bool:
+    # "The first of which is ..." counts things the viewer was never shown.
+    return _first_real_word(text) in _LEANS_BACK or bool(_COUNTS_BACK.match(text.strip().lower()))
+
+
+def _open_question(text: str) -> bool:
+    stripped = text.strip().lower()
+    return stripped.endswith("?") and not _TAG_QUESTION.search(stripped)
 
 
 def _clamp(value: float) -> float:
@@ -207,15 +247,17 @@ def _title(sentences: List[Sentence], focus: set) -> str:
         value = float(min(len(set(_keywords(text)) & focus), 3))
         if len(text) <= TITLE_CHARS:
             value += 0.75  # a whole sentence reads better than a trimmed one
-        if words[:1] and words[0] in _LEANS_BACK:
+        if _leans_back(text):
             value -= 2.0
-        if text.endswith("?"):
-            value -= 0.5
+        if text.endswith("?") or _ANNOUNCES.search(text.lower()):
+            value -= 1.0
+        if idx == 0:
+            value += 0.5  # the title then matches the first thing heard
         return (value, -idx)
 
     usable = [(i, s) for i, s in enumerate(sentences) if len(_words(clean(s))) >= 4] or list(enumerate(sentences))
     text = clean(max(usable, key=weight)[1])
-    text = re.sub(r"^(so|and|now|okay|ok|well|but|right|alright|all right|yeah|then)[, ]+", "", text, flags=re.I)
+    text = re.sub(r"^((so|and|now|okay|ok|well|but|right|alright|all right|yeah|then)[, ]+)+", "", text, flags=re.I)
     text = re.sub(r"\s+", " ", text).strip(" ,;:-")
     if len(text) > TITLE_CHARS:
         cut = text[:TITLE_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:-")
@@ -239,16 +281,15 @@ def _score(sentences, i, j, start, end, topic_starts, query_keys, central, video
     if not words or duration <= 0:
         return None
 
-    first = _words(span[0].text)
     opening = 0.5
     if i in topic_starts:
         opening += 0.3
-    if first and first[0] in _LEANS_BACK:
+    if _leans_back(span[0].text):
         opening -= 0.35
     # In a transcript written with capitals, a lower-case start is the middle of a sentence.
     if cased and span[0].text.strip()[:1].islower():
         opening -= 0.3
-    if _HOOK.match(span[0].text.strip().lower()) or span[0].text.strip().endswith("?"):
+    if _HOOK.match(span[0].text.strip().lower()) or _open_question(span[0].text):
         opening += 0.2
 
     last = _words(span[-1].text)
@@ -256,8 +297,10 @@ def _score(sentences, i, j, start, end, topic_starts, query_keys, central, video
     last_sentence = j + 1 >= len(sentences)
     if last_sentence or (j + 1) in topic_starts:
         closing += 0.3
-    if span[-1].text.strip()[-1:] in ".!":
+    if span[-1].text.strip()[-1:] in ".!" or _TAG_QUESTION.search(span[-1].text.strip().lower()):
         closing += 0.15
+    if _CONCLUDES.match(span[-1].text.strip().lower()) and not _SETS_UP_NEXT.search(span[-1].text.lower()):
+        closing += 0.2
     if not last_sentence and sentences[j + 1].start - sentences[j].end >= 0.6:
         closing += 0.1
     if last and last[-1] in _LEFT_HANGING:
@@ -265,7 +308,8 @@ def _score(sentences, i, j, start, end, topic_starts, query_keys, central, video
     if _SETS_UP_NEXT.search(span[-1].text.lower()):
         closing -= 0.45
     # Ending on a question hands the answer to a part of the video the short does not have.
-    if span[-1].text.strip().endswith("?"):
+    left_open = _open_question(span[-1].text) or (j > i and _open_question(span[-2].text))
+    if left_open:
         closing -= 0.3
 
     crossed = sum(1 for k in range(i + 1, j + 1) if k in topic_starts)
@@ -295,6 +339,11 @@ def _score(sentences, i, j, start, end, topic_starts, query_keys, central, video
         score -= 0.35
     if _POINTS_BACK.search(lowered):
         score -= 0.12
+    if left_open:
+        score -= 0.06
+    # Opening by saying what is about to be explained: the short is over before it is.
+    if _ANNOUNCES.search(span[0].text.lower()):
+        score -= 0.1
     # Laughter, applause or music in the captions: the moment leans on the room, not the words.
     score -= min(0.24, 0.08 * notes)
     if start < 10.0 and _GREETING.match(span[0].text.strip().lower()):

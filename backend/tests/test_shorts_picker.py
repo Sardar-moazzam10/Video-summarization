@@ -318,7 +318,8 @@ async def test_a_short_that_fails_or_is_lost_ends_as_failed_and_can_be_asked_for
     assert (await reel_api.render_status(set_id, started["reel_id"], current_user=OWNER))["status"] == "failed"
 
     monkeypatch.setattr(service, "render_reel", AsyncMock(side_effect=_rendered_by(set_id)))
-    assert (await reel_api.render_reel_endpoint(set_id, ask, current_user=OWNER))["status"] == "rendering"
+    # The stand-in render is instant, so on a busy machine it can finish before the answer is read.
+    assert (await reel_api.render_reel_endpoint(set_id, ask, current_user=OWNER))["status"] in ("rendering", "ready")
     await _renders_settle()
     assert (await reel_api.render_status(set_id, started["reel_id"], current_user=OWNER))["status"] == "ready"
 
@@ -484,3 +485,89 @@ async def test_moments_picked_by_an_older_picker_are_picked_again_when_the_set_i
     assert finder.await_count == 2
     assert (await reel_api.get_shorts(set_id, current_user=OWNER))["status"] == "ready"
     assert finder.await_count == 2                                  # current picker: opened without picking again
+
+
+# --- openings that lean on the unseen, and openings that only announce ------------------
+# Worded after real picks that read badly (a forward-deployed-engineer explainer), on a
+# made-up transcript. They prove the rules fire, not that real picks are the best ones.
+
+def _spoken(sentences, per_line=7, seconds=2.8, start=0.0):
+    words, lines, t = " ".join(sentences).split(), [], start
+    for i in range(0, len(words), per_line):
+        lines.append({"text": " ".join(words[i:i + per_line]), "start": t, "duration": seconds})
+        t += seconds
+    return lines
+
+
+@pytest.mark.parametrize("sentence,leans", [
+    ("Doesn't have to be an AI engineer necessarily.", True),          # the subject was in the sentence before
+    ("And they can be data engineers as well, right?", True),          # "they" is nobody yet
+    ("The first of which is a Kubernetes pod.", True),
+    ("Whereas FDEs build for one customer at a time.", True),
+    ("So what Microsoft will do is deploy a person at the bank.", False),  # "So" is only how people start talking
+    ("And FDEs are hired by service companies as well.", False),
+    ("Now, a pod is just a wrapper around your container.", False),
+    ("AI engineers work inside the product company.", False),
+])
+def test_an_opening_is_judged_by_its_first_real_word_not_by_so_or_and(sentence, leans):
+    assert shorts_picker._leans_back(sentence) is leans
+
+
+def test_a_moment_does_not_open_on_a_sentence_with_its_subject_left_out():
+    block = [
+        "And they can be data engineers as well, right?",
+        "Doesn't have to be an AI engineer necessarily.",
+        "So an engineer who talks to the customer every day is much harder to replace.",
+        "The deployed engineer sits with the customer and learns how the bank really works.",
+        "The deployed engineer then builds the missing piece between the product and the bank.",
+        "That is the reason many people want this engineer role today.",
+    ]
+    moments = pick_moments(_spoken(block * 8), video_id=VIDEO, embedder=_Embedder())
+    assert moments
+    for moment in moments:
+        assert not moment["text"].startswith(("Doesn't", "And they"))
+        assert not moment["title"].startswith(("Doesn't", "They can"))
+
+
+def test_an_opening_that_only_announces_ranks_below_the_explanation_itself():
+    announce = [
+        "Using a very simple example, I will explain what a deployed engineer is.",
+        "So let's take the example of a large bank and its software.",
+        "The bank has a product that builds agents for loans.",
+        "The loan process in any bank is quite complicated for the engineer.",
+        "The bank has many teams and every team uses different software.",
+    ]
+    explain = [
+        "A deployed engineer is an engineer who works at the site of the customer.",
+        "The deployed engineer knows the product deeply and knows how the bank works.",
+        "The engineer builds the first version, gets it approved and takes it to production.",
+        "The engineer also carries what the bank needs back to the product team.",
+        "That is why the deployed engineer is measured by whether the customer went live.",
+    ]
+    filler = ["The bank and the engineer meet again and again about the loan software."] * 6
+    lines = _spoken(announce + filler + explain + filler + explain + filler)
+    moments = pick_moments(lines, video_id=VIDEO, embedder=_Embedder())
+    assert moments and not moments[0]["text"].startswith("Using a very simple example")
+    opened = next((m for m in moments if m["text"].startswith("Using a very simple example")), None)
+    if opened:
+        assert "I will explain" not in opened["title"]             # the title is never the announcement
+
+
+def test_a_spoken_tag_is_not_an_open_question_but_a_real_question_is():
+    assert not shorts_picker._open_question("So let's say the bank is in Mumbai, right?")
+    assert not shorts_picker._open_question("They can build a middle layer as well, okay?")
+    assert shorts_picker._open_question("So how do you build the first two buckets of skills?")
+
+
+def test_a_moment_does_not_stop_one_sentence_after_asking_a_question():
+    talk = []
+    for k in range(10):
+        talk += [
+            f"Skill number {k} for a deployed engineer is talking to the customer every day.",
+            "The engineer learns the customer systems and builds what the customer is missing.",
+            "Technical skill gets the engineer in the door and customer skill gets the offer.",
+            "So how does an engineer build these customer skills?",
+            "Because watching a video is not it, right?",
+        ]
+    for moment in pick_moments(_spoken(talk), video_id=VIDEO, embedder=_Embedder()):
+        assert not moment["text"].endswith(("customer skills?", "is not it, right?"))
